@@ -24,8 +24,9 @@ on mkDate(y, m, d, mins)
 	set year of t to y as integer
 	set month of t to m as integer
 	set day of t to d as integer
-	set time of t to (mins as integer) * 60
-	return t
+	set time of t to 0
+	-- minutes past 24:00 roll into the next day (an appointment that runs past midnight)
+	return t + (mins as integer) * 60
 end mkDate
 on run argv
 	set out to ""
@@ -135,7 +136,7 @@ async function run({ events = [], tasks = [] }) {
     }
     for (const [id, was] of Object.entries(map[kind])) if (!seen.has(id)) add(prefix + 'd', id, was.id);
   };
-  plan('cal', events, e => { const [y, m, d] = ymdParts(e.date); return [e.title || 'موعد', y, m, d, minutes(e.start), e.end ? minutes(e.end) : minutes(e.start) + 60, e.start ? 0 : 1]; });
+  plan('cal', events, e => { const [y, m, d] = ymdParts(e.date); const st = minutes(e.start); let en = e.end ? minutes(e.end) : st + 60; if (en <= st) en += 1440; return [e.title || 'موعد', y, m, d, st, en, e.start ? 0 : 1]; });
   plan('rem', tasks, t => { const [y, m, d] = ymdParts(t.due); return [t.title || 'مهمة', y, m, d, minutes(t.time), 0, t.time ? 0 : 1, t.done ? 1 : 0]; });
   const anyMapped = Object.keys(map.rem).length > 0;
   if (!args.length && !anyMapped) return { done: [] };

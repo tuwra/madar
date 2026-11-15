@@ -86,14 +86,16 @@ function habitCard(h, day) {
     ${h.skip?.[day] ? '<button class="h-skip" data-act="habit-skip">رجّعها</button>' : due && !cnt ? '<button class="h-skip" data-act="habit-skip">مو اليوم</button>' : ''}
   </div>`;
 }
+// the monthly tracker stays folded away until asked for
 function tracker(list) {
+  if (!ui.showTracker) return `<button class="btn tracker-toggle" data-act="tracker-toggle">📊 عرض متتبع العادات</button>`;
   const m = ui.habitMonth, first = parseYmd(m + '-01'), days = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate(), td = todayStr();
   const prev = new Date(first); prev.setMonth(prev.getMonth() - 1);
   const next = new Date(first); next.setMonth(next.getMonth() + 1);
   const cols = Array.from({ length: days }, (_, i) => `${m}-${pad(i + 1)}`);
   return `<section class="card tracker">
     <div class="card-head"><h3>متتبع العادات · ${fmt(m + '-01', { month: 'long', year: 'numeric' })}</h3>
-      <div class="row"><button class="btn small" data-act="habit-month" data-m="${ymd(prev).slice(0, 7)}">›</button><button class="btn small" data-act="habit-month" data-m="${td.slice(0, 7)}">هذا الشهر</button><button class="btn small" data-act="habit-month" data-m="${ymd(next).slice(0, 7)}" ${ymd(next).slice(0, 7) > td.slice(0, 7) ? 'disabled' : ''}>‹</button></div></div>
+      <div class="row"><button class="btn small" data-act="habit-month" data-m="${ymd(prev).slice(0, 7)}">›</button><button class="btn small" data-act="habit-month" data-m="${td.slice(0, 7)}">هذا الشهر</button><button class="btn small" data-act="habit-month" data-m="${ymd(next).slice(0, 7)}" ${ymd(next).slice(0, 7) > td.slice(0, 7) ? 'disabled' : ''}>‹</button><button class="btn small ghost" data-act="tracker-toggle">إخفاء</button></div></div>
     <div class="tr-scroll"><table class="tr">
       <thead><tr><th></th>${cols.map(ds => `<th class="${ds === td ? 'today' : ''}"><span>${DOW_SHORT[parseYmd(ds).getDay()].slice(0, 1)}</span>${parseYmd(ds).getDate()}</th>`).join('')}</tr></thead>
       <tbody>${list.map(h => `<tr data-habit="${h.id}" style="--c:${h.color}">
@@ -154,6 +156,7 @@ Object.assign(A, {
     save(); render();
   },
   'habit-month': a => { ui.habitMonth = a.dataset.m; render(); },
+  'tracker-toggle': () => { ui.showTracker = !ui.showTracker; render(); if (ui.showTracker) $('.tracker')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); },
   'habit-tap': a => {
     const h = habitOf(a), card = a.closest('.habit');
     const finished = logHabit(h, ui.habitDay, +1);

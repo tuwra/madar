@@ -218,18 +218,32 @@ function eventDialog(id, day, start = '09:00', end = '10:00') {
   if (ev.gcal) return ask(`«${esc(ev.title)}» موعد من تقويم قوقل. تعدّله من تقويم قوقل نفسه.`, null);
   openDialog(`<h3>${id ? 'تعديل الموعد' : 'موعد جديد'}</h3>
     <input name="title" class="title-input" value="${esc(ev.title)}" placeholder="عنوان الموعد" required autofocus>
-    <label>التاريخ<input type="date" name="date" value="${ev.date}" required></label>
-    <div class="row"><label>من<input type="time" name="start" value="${ev.start || ''}"></label><label>إلى<input type="time" name="end" value="${ev.end || ''}"></label></div>
-    <p class="note">اترك الوقت فاضي إذا الموعد طوال اليوم.</p>
+    <div class="row"><label>من يوم<input type="date" name="date" value="${ev.date}" required></label><label>إلى يوم<input type="date" name="endDate" value="${ev.endDate || ev.date}" min="${ev.date}"></label></div>
+    <div class="seg-tabs ev-mode"><button type="button" class="${ev.start ? 'on' : ''}" data-mode="time">بوقت محدد</button><button type="button" class="${ev.start ? '' : 'on'}" data-mode="free">بدون وقت محدد</button></div>
+    <input type="hidden" name="free" value="${ev.start ? '' : '1'}">
+    <div class="row ev-times" ${ev.start ? '' : 'hidden'}><label>من<input type="time" name="start" value="${ev.start || start}"></label><label>إلى<input type="time" name="end" value="${ev.end || end}"></label></div>
+    <p class="note ev-hint">${ev.start ? 'إذا وقت النهاية قبل البداية، الموعد يكمل لبعد نص الليل.' : 'الموعد يطلع فوق الجدول طوال اليوم.'}</p>
     ${swatches('color', ev.color)}
     ${actions(!!id)}`, (fd, v) => {
     if (v === 'delete') state.events = state.events.filter(x => x.id !== id);
     else {
-      const data = { title: fd.get('title').trim(), date: fd.get('date'), start: fd.get('start') || null, end: fd.get('end') || null, color: fd.get('color') || COLORS[1] };
+      const free = !!fd.get('free'), date = fd.get('date'), endDate = fd.get('endDate');
+      const data = { title: fd.get('title').trim(), date, endDate: endDate && endDate > date ? endDate : null, start: free ? null : fd.get('start') || null, end: free ? null : fd.get('end') || null, color: fd.get('color') || COLORS[1] };
       if (id) Object.assign(ev, data); else state.events.push({ id: uid(), ...data });
       ui.calDay = data.date; ui.calMonth = data.date.slice(0, 7);
     }
     save(); render();
+  });
+  const f = dlg.firstElementChild, from = f.elements.date, to = f.elements.endDate;
+  // the end day follows the start day and never goes before it
+  from.addEventListener('change', () => { to.min = from.value; if (!to.value || to.value < from.value) to.value = from.value; });
+  f.querySelector('.ev-mode').addEventListener('click', e => {
+    const b = e.target.closest('[data-mode]'); if (!b) return;
+    const free = b.dataset.mode === 'free';
+    f.querySelectorAll('.ev-mode button').forEach(x => x.classList.toggle('on', x === b));
+    f.elements.free.value = free ? '1' : '';
+    f.querySelector('.ev-times').hidden = free;
+    f.querySelector('.ev-hint').textContent = free ? 'الموعد يطلع فوق الجدول طوال اليوم.' : 'إذا وقت النهاية قبل البداية، الموعد يكمل لبعد نص الليل.';
   });
 }
 function listDialog(id) {
@@ -289,19 +303,21 @@ document.addEventListener('submit', e => {
 });
 /* ---------- what the menu bar window asks for ---------- */
 window.trayApi = {
-  summary() {
-    const td = todayStr();
-    const tasks = state.tasks.filter(t => t.due && (t.due < td ? !t.done : t.due === td) || (t.done && t.doneAt && ymd(new Date(t.doneAt)) === td && t.due && t.due <= td))
+  // one day's tasks only (today unless `ds` says otherwise); the menu bar count is today's open ones
+  summary(ds) {
+    const td = todayStr(); ds ||= td;
+    const tasks = state.tasks.filter(t => t.due === ds)
       .sort((a, b) => a.done - b.done || byTask(a, b))
       .map(t => {
         const l = listOf(t.listId), late = !t.done && t.due < td;
-        const meta = [late ? dueLabel(t) : t.time, l.id !== 'inbox' ? l.name : ''].filter(Boolean).join(' · ');
+        const meta = [t.time, l.id !== 'inbox' ? l.name : ''].filter(Boolean).join(' · ');
         return { id: t.id, title: t.title, done: t.done, priority: t.priority, late, meta };
       });
-    const events = state.events.filter(e => e.date === td).sort((a, b) => (a.start || '').localeCompare(b.start || ''))
-      .map(e => ({ title: e.title, color: e.color, time: e.start ? `${e.start}${e.end ? ' – ' + e.end : ''}` : 'طوال اليوم' }));
-    const hab = (state.habits || []).filter(h => !h.archived && isDue(h, td)).map(h => ({ id: h.id, icon: h.icon, name: h.name, color: h.color, done: doneOn(h, td), cnt: countOn(h, td), goal: h.goal || 1 }));
-    return { dateLabel: fmt(td, { weekday: 'long', day: 'numeric', month: 'long' }), hijri: hijri(td), tasks, events, habits: hab, open: tasks.filter(t => !t.done).length };
+    const events = eventsOn(ds)
+      .map(e => ({ title: e.title, color: e.color, time: evTime(e, ds) }));
+    const hab = ds === td ? (state.habits || []).filter(h => !h.archived && isDue(h, td)).map(h => ({ id: h.id, icon: h.icon, name: h.name, color: h.color, done: doneOn(h, td), cnt: countOn(h, td), goal: h.goal || 1 })) : [];
+    const rel = ds === td ? 'today' : ds === addDays(td, -1) ? 'yesterday' : ds === addDays(td, 1) ? 'tomorrow' : '';
+    return { ds, rel, dateLabel: fmt(td, { weekday: 'long', day: 'numeric', month: 'long' }), hijri: hijri(td), dayLabel: fmt(ds, { weekday: 'long', day: 'numeric', month: 'long' }), tasks, events, habits: hab, open: tasks.filter(t => !t.done).length, focus: typeof focusStatus === 'function' ? focusStatus() : null };
   },
   refreshView() { if (['today', 'tasks', 'calendar'].includes(ui.view) && !$('#dlg').open && !document.activeElement?.closest?.('form[data-quick]')) render(); },
   toggle(id) {
@@ -309,11 +325,11 @@ window.trayApi = {
     if (t) { setTaskDone(t, !t.done); flush(); this.refreshView(); }
     return this.summary();
   },
-  add(text) {
-    const p = parseQuick(text, { due: todayStr() });
+  add(text, ds) {
+    const p = parseQuick(text, { due: ds || todayStr() });
     state.tasks.push({ ...newTask(p.title, 'inbox', p.due, p.priority), time: p.time, repeat: p.repeat });
     flush(); this.refreshView();
-    return this.summary();
+    return this.summary(ds);
   },
   open(v) { if (ui.view !== v || v === 'ink') go(v, v === 'ink' ? { notebookId: null } : {}); },
 
@@ -324,7 +340,7 @@ window.trayApi = {
     const days = [];
     for (let i = 0; i < 42; i++) {
       const d = new Date(start); d.setDate(start.getDate() + i); const ds = ymd(d);
-      const dots = [...state.events.filter(e => e.date === ds).map(e => e.color), ...state.tasks.filter(t => t.due === ds && !t.done).map(t => listOf(t.listId).color)].slice(0, 3);
+      const dots = [...eventsOn(ds).map(e => e.color), ...state.tasks.filter(t => t.due === ds && !t.done).map(t => listOf(t.listId).color)].slice(0, 3);
       days.push({ ds, n: d.getDate(), other: ds.slice(0, 7) !== m, today: ds === td, dots });
     }
     const prev = new Date(first); prev.setMonth(prev.getMonth() - 1);
@@ -335,7 +351,7 @@ window.trayApi = {
     const td = todayStr();
     return {
       ds, label: ds === td ? 'اليوم' : fmt(ds, { weekday: 'long', day: 'numeric', month: 'long' }), hijri: hijri(ds),
-      events: state.events.filter(e => e.date === ds).sort((a, b) => (a.start || '').localeCompare(b.start || '')).map(e => ({ id: e.id, title: e.title, color: e.color, time: e.start ? `${e.start}${e.end ? ' – ' + e.end : ''}` : 'طوال اليوم' })),
+      events: eventsOn(ds).map(e => ({ id: e.id, title: e.title, color: e.color, time: evTime(e, ds) })),
       tasks: state.tasks.filter(t => t.due === ds).sort((a, b) => a.done - b.done || byTask(a, b)).map(t => ({ id: t.id, title: t.title, done: t.done, priority: t.priority, meta: t.time || '' })),
     };
   },
@@ -355,7 +371,7 @@ window.trayApi = {
   /* notes tab */
   pages(q = '') {
     q = q.trim();
-    return [...state.pages].sort((a, b) => b.updated - a.updated)
+    return state.pages.filter(p => p.kind !== 'folder').sort((a, b) => b.updated - a.updated)
       .filter(p => !q || p.title.includes(q) || p.blocks.some(b => textOf(b).includes(q)))
       .slice(0, 40).map(p => ({ id: p.id, icon: p.icon, title: p.title || 'بدون عنوان', preview: blockPreview(p).replace(/&[a-z#0-9]+;/g, ' '), when: relTime(p.updated) }));
   },

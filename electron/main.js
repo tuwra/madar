@@ -266,10 +266,27 @@ async function askMain(code) {
   }
   return wc.executeJavaScript(code);
 }
+// while the focus timer runs, the menu bar shows its clock instead of the task count
+let focusNow = null, openCount = 0;
+function paintTrayTitle() {
+  if (!tray) return;
+  if (focusNow?.active) {
+    if (IS_MAC) tray.setTitle(` ${focusNow.running ? '' : '⏸ '}${focusNow.clock}`, { fontType: 'monospacedDigit' });
+    tray.setToolTip(`مدار · ${focusNow.rest ? 'استراحة' : 'تركيز'}${focusNow.task ? ': ' + focusNow.task : ''}`);
+  } else {
+    if (IS_MAC) tray.setTitle(openCount ? ` ${openCount}` : '', { fontType: 'monospacedDigit' });
+    tray.setToolTip(openCount ? `مدار · باقي ${openCount} من مهام اليوم` : 'مدار');
+  }
+}
 async function updateTrayTitle() {
   if (!tray) return;
-  try { const s = await askMain('window.trayApi.summary()'); if (IS_MAC) tray.setTitle(s.open ? ` ${s.open}` : '', { fontType: 'monospacedDigit' }); tray.setToolTip(s.open ? `مدار · باقي ${s.open} من مهام اليوم` : 'مدار'); } catch { /* window not ready */ }
+  try { const s = await askMain('window.trayApi.summary()'); openCount = s.open; paintTrayTitle(); } catch { /* window not ready */ }
 }
+ipcMain.on('focus:tick', (_e, s) => {
+  const was = focusNow?.active; focusNow = s; paintTrayTitle();
+  // starting or ending the timer changes the small window's card
+  if (was !== s?.active && trayWin?.isVisible()) trayWin.webContents.send('tray:refresh');
+});
 function createTray() {
   const icon = IS_MAC ? nativeImage.createFromPath(path.join(__dirname, 'trayTemplate.png')) : nativeImage.createFromPath(path.join(__dirname, 'icon.png')).resize({ width: 32, height: 32 });
   if (IS_MAC) icon.setTemplateImage(true);
@@ -315,7 +332,7 @@ ipcMain.handle('tray:summary', () => askMain('window.trayApi.summary()'));
 ipcMain.handle('tray:toggle', (_e, id) => askMain(`window.trayApi.toggle(${JSON.stringify(String(id))})`));
 ipcMain.handle('tray:add', (_e, text) => askMain(`window.trayApi.add(${JSON.stringify(String(text))})`));
 ipcMain.handle('tray:open', (_e, view) => { trayWin?.hide(); showMain(String(view)); });
-const TRAY_CALLS = ['summary', 'toggle', 'add', 'habitTap', 'month', 'day', 'addOn', 'toggleOn', 'pages', 'page', 'toggleBlock', 'appendToPage', 'newNote'];
+const TRAY_CALLS = ['summary', 'toggle', 'add', 'habitTap', 'month', 'day', 'addOn', 'toggleOn', 'pages', 'page', 'toggleBlock', 'appendToPage', 'newNote', 'focusToggle', 'focusStop'];
 const TRAY_OPENS = ['openPage', 'openNotebook'];
 ipcMain.handle('tray:call', (_e, name, args = []) => {
   if (!TRAY_CALLS.includes(name) && name !== 'notebooks') throw new Error('not allowed');

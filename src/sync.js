@@ -124,8 +124,14 @@ let appleTimer = 0, appleBusy = false;
 function appleItems() {
   const td = todayStr(), to = addDays(td, 60), week = curWeek();
   return {
-    events: state.events.filter(e => !e.gcal && e.date >= addDays(td, -7) && e.date <= to)
-      .map(e => ({ id: e.id, title: e.title, date: e.date, start: e.start, end: e.end })),
+    // a multi-day appointment goes to Apple Calendar as one all-day entry per day
+    events: state.events.filter(e => !e.gcal && (e.endDate || e.date) >= addDays(td, -7) && e.date <= to)
+      .flatMap(e => {
+        if (!isMulti(e)) return [{ id: e.id, title: e.title, date: e.date, start: e.start, end: e.end }];
+        const out = [];
+        for (let d = e.date, i = 0; d <= e.endDate && i < 62; d = addDays(d, 1), i++) out.push({ id: `${e.id}_${i}`, title: e.title, date: d, start: null, end: null });
+        return out;
+      }),
     tasks: state.tasks.map(t => (t.week && !t.due && !t.done ? { ...t, due: addDays(week, 6) } : t)) // a week task is due by Saturday
       .filter(t => t.due && t.due >= addDays(td, -30) && t.due <= to && (!t.done || Date.now() - (t.doneAt || 0) < 7 * 864e5))
       .map(t => ({ id: t.id, title: t.title, due: t.due, time: t.time || null, done: !!t.done })),
