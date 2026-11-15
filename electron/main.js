@@ -204,7 +204,7 @@ let mainWin = null, tray = null, trayWin = null, quitting = false, trayReady = f
 function createWindow() {
   const win = mainWin = new BrowserWindow({
     width: 1320, height: 860, minWidth: 380, minHeight: 520,
-    title: 'مدار', backgroundColor: '#f7f7f5', show: false, autoHideMenuBar: IS_WIN,
+    title: 'مدار', backgroundColor: '#f4f1ea', show: false, autoHideMenuBar: IS_WIN,
     icon: IS_WIN ? path.join(__dirname, 'icon.png') : undefined,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false },
   });

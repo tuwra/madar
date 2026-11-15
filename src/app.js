@@ -133,7 +133,11 @@ function render() {
   ({ today: renderToday, tasks: renderTasks, habits: renderHabits, focus: renderFocus, calendar: renderCalendar, notes: renderNotes, ink: renderInk })[ui.view]();
   try { localStorage.setItem('madar-ui', JSON.stringify({ view: ui.view, taskFilter: ui.taskFilter, pageId: ui.pageId, notebookId: ui.notebookId, inkPage: ui.inkPage })); } catch { /* ignore */ }
 }
-function go(v, extra = {}) { Object.assign(ui, { view: v }, extra); view.scrollTop = 0; render(); }
+function go(v, extra = {}) {
+  Object.assign(ui, { view: v }, extra); view.scrollTop = 0; render();
+  // a soft fade when moving between sections (not on every re-render)
+  view.classList.remove('enter'); void view.offsetWidth; view.classList.add('enter');
+}
 
 /* ---------- tasks logic ---------- */
 const WEEKDAY_WORDS = { 'الأحد': 0, 'الاحد': 0, 'الإثنين': 1, 'الاثنين': 1, 'الثلاثاء': 2, 'الأربعاء': 3, 'الاربعاء': 3, 'الخميس': 4, 'الجمعة': 5, 'الجمعه': 5, 'السبت': 6 };

@@ -1,19 +1,24 @@
 :root {
-  --bg: #f7f7f5; --panel: #ffffff; --panel2: #f1f1ef; --text: #1f2328; --muted: #6b7280;
-  --line: #e6e6e3; --accent: #4f46e5; --accent-soft: #eef0ff; --danger: #dc2626;
-  --radius: 12px; --shadow: 0 1px 2px rgba(0,0,0,.05), 0 6px 20px rgba(0,0,0,.06);
+  /* calm palette: warm paper, soft ink, one sage accent */
+  --bg: #f4f1ea; --panel: #fcfaf6; --panel2: #ebe7dd; --text: #2a2d2a; --muted: #6b6f68;
+  --line: #e3ded2; --accent: #35705f; --accent-soft: #dde9e2; --danger: #b8503f;
+  --on-accent: #ffffff; --p1: #5f90c9; --p2: #cf9a45; --p3: #cb6a5a; --warm: #b9742f;
+  --radius: 14px; --shadow: 0 1px 2px rgba(70,60,35,.04), 0 10px 28px rgba(70,60,35,.06);
+  --ease: cubic-bezier(.2,.7,.2,1); accent-color: var(--accent);
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #141416; --panel: #1c1c1f; --panel2: #26262a; --text: #ececef; --muted: #9a9aa3;
-    --line: #2f2f35; --accent: #8b93ff; --accent-soft: #26284d; --danger: #f87171;
-    --shadow: 0 1px 2px rgba(0,0,0,.3), 0 6px 20px rgba(0,0,0,.3); color-scheme: dark;
+    --bg: #161918; --panel: #1d2120; --panel2: #272c2a; --text: #e6e8e3; --muted: #969c95;
+    --line: #2b312f; --accent: #8cc7b1; --accent-soft: #23342e; --danger: #e58b7b;
+    --on-accent: #12211c; --p1: #86b0e0; --p2: #e0b56b; --p3: #e58b7b; --warm: #e0a468;
+    --shadow: 0 1px 2px rgba(0,0,0,.25), 0 10px 28px rgba(0,0,0,.28); color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
-    --bg: #141416; --panel: #1c1c1f; --panel2: #26262a; --text: #ececef; --muted: #9a9aa3;
-    --line: #2f2f35; --accent: #8b93ff; --accent-soft: #26284d; --danger: #f87171;
-    --shadow: 0 1px 2px rgba(0,0,0,.3), 0 6px 20px rgba(0,0,0,.3); color-scheme: dark;
+    --bg: #161918; --panel: #1d2120; --panel2: #272c2a; --text: #e6e8e3; --muted: #969c95;
+    --line: #2b312f; --accent: #8cc7b1; --accent-soft: #23342e; --danger: #e58b7b;
+    --on-accent: #12211c; --p1: #86b0e0; --p2: #e0b56b; --p3: #e58b7b; --warm: #e0a468;
+    --shadow: 0 1px 2px rgba(0,0,0,.25), 0 10px 28px rgba(0,0,0,.28); color-scheme: dark;
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
@@ -1146,3 +1151,189 @@ a.wl.broken { color: var(--muted); border-bottom-style: dashed; }
 #graph { width: 100%; height: calc(100vh - 190px); min-height: 380px; background: var(--panel); border: 1px solid var(--line); border-radius: 16px; touch-action: none; cursor: grab; }
 @media (max-width: 1100px) { .notes-split.has-side { grid-template-columns: 220px minmax(0, 1fr); } .doc-side { display: none; } }
 @media (max-width: 760px) { .notes-split.has-side { grid-template-columns: 1fr; } }
+
+/* ===== v6: calm ===== */
+/* A quieter skin over everything above: warm paper, one sage accent, fewer borders and
+   shadows, round checks, and nothing that jumps on hover. */
+::selection { background: color-mix(in srgb, var(--accent) 24%, transparent); }
+* { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--muted) 32%, transparent) transparent; }
+body { line-height: 1.7; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+:where(button, a, summary, [tabindex]):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+:where(input:not([type=checkbox], [type=radio], [type=range], [type=color], [type=file]), select, textarea) {
+  border: 1px solid var(--line); border-radius: 10px; background: var(--panel); padding: 6px 10px; outline: none;
+  transition: border-color .18s, box-shadow .18s;
+}
+:where(input, select, textarea):focus { border-color: var(--accent); }
+::placeholder { color: var(--muted); opacity: .7; }
+
+/* frame: the sidebar melts into the page, the brand is a small orbit */
+#app { grid-template-columns: 236px 1fr; }
+#nav { background: none; border-inline-end: 0; padding: 24px 14px 14px; gap: 3px; }
+.brand { font-size: 19px; font-weight: 600; gap: 12px; padding: 0 12px 22px; }
+.logo { width: 22px; height: 22px; border-radius: 50%; background: none; border: 2px solid var(--accent); }
+.logo::before { inset: auto; top: -4px; inset-inline-end: -2px; width: 8px; height: 8px; border: 0; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2.5px var(--bg); }
+.nav-item { color: var(--muted); border-radius: 12px; font-size: 14.5px; transition: background .18s, color .18s; }
+.nav-item:hover { background: color-mix(in srgb, var(--panel2) 70%, transparent); color: var(--text); }
+.nav-item.active { background: var(--panel); color: var(--text); font-weight: 600; box-shadow: 0 0 0 1px var(--line); }
+.nav-item.active svg { color: var(--accent); }
+.nav-item svg, .icon { stroke-width: 1.6; }
+.nav-spacer ~ .nav-item { font-size: 13px; padding-block: 7px; }
+.nav-spacer ~ .nav-item svg { width: 17px; height: 17px; }
+#view { padding: 44px 44px 72px; }
+#view.enter > * { animation: rise .34s var(--ease); }
+#app.focus #view.enter > * { animation: none; }
+@keyframes rise { from { opacity: 0; transform: translateY(6px); } }
+
+/* type */
+h1 { font-size: 27px; font-weight: 600; line-height: 1.35; }
+h2 { font-size: 13px; font-weight: 600; margin: 30px 0 10px; }
+.dash-head h1 { font-size: 30px; font-weight: 600; }
+.dash-head { margin-bottom: 24px; }
+.sub { margin-top: 4px; }
+
+/* buttons and small controls */
+.btn { border-radius: 12px; padding: 8px 16px; transition: background .18s, border-color .18s, transform .12s; }
+.btn:active { transform: scale(.98); }
+.btn.primary { color: var(--on-accent); }
+.btn.primary:hover { filter: none; background: color-mix(in srgb, var(--accent) 90%, var(--text)); }
+.btn.small { padding: 4px 11px; border-radius: 9px; }
+.chip-btn { transition: background .18s, border-color .18s; }
+.chip-btn:hover { transform: none; border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+.chip-btn.on, .day-pick input:checked + span { color: var(--on-accent); }
+.tabs, .seg-tabs { border-radius: 12px; }
+.tab, .seg-tabs button { border-radius: 9px; transition: background .18s, color .18s; }
+.tab.on, .seg-tabs button.on { box-shadow: 0 0 0 1px var(--line); }
+
+/* cards */
+.card { border-radius: 20px; padding: 20px; box-shadow: none; }
+.card:hover { border-color: var(--line); }
+.card h3 { font-weight: 600; }
+.card-head { margin-bottom: 12px; }
+.panel { border-radius: 20px; padding: 20px; }
+.empty { border: 0; background: color-mix(in srgb, var(--panel2) 55%, transparent); border-radius: 16px; }
+
+/* today */
+.stats { gap: 8px; }
+.stat { border: 0; box-shadow: inset 0 0 0 1px var(--line); border-radius: 16px; padding: 10px 18px; min-width: 92px; transition: background .18s; }
+.stat:hover { transform: none; background: color-mix(in srgb, var(--panel2) 60%, var(--panel)); }
+.stat b { font-weight: 600; }
+.plan-bar { border-radius: 18px; padding: 16px 18px; margin-bottom: 18px; }
+.plan-item { border-radius: 12px; padding: 10px 12px; }
+.ring span { width: calc(var(--s) - 8px); height: calc(var(--s) - 8px); }
+.dash-grid { gap: 20px; }
+.qn-card textarea { border-radius: 14px; padding: 12px 14px; }
+.rc-book, .rc-page { border-radius: 14px; transition: border-color .18s, background .18s; }
+.rc-book:hover, .rc-page:hover { transform: none; border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+.hchip small, .week-item small, .flame { color: var(--warm); }
+
+/* quick add: flat, and the syntax hint only shows while you are typing */
+.quick input { border-radius: 14px; padding: 13px 16px; box-shadow: none; }
+.quick input:focus, .dlg-form input:focus, .dlg-form textarea:focus, .dlg-form select:focus, .side input:focus,
+.shelf-bar input:focus, .qn-card textarea:focus, .week-head input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.quick .hint { max-height: 0; opacity: 0; margin: 0 4px; overflow: hidden; transition: max-height .25s var(--ease), opacity .2s, margin .25s var(--ease); }
+.quick:focus-within .hint { max-height: 60px; opacity: 1; margin-top: 6px; }
+
+/* tasks: round checks, softer priority colours, actions appear on hover */
+.task { padding: 11px 12px; border-radius: 14px; gap: 13px; }
+.task:hover, .agenda-item:hover { background: color-mix(in srgb, var(--panel2) 55%, transparent); }
+.task.open { background: var(--panel); box-shadow: 0 0 0 1px var(--line); }
+.check { width: 21px; height: 21px; border-radius: 50%; border-width: 1.6px; border-color: var(--pc, color-mix(in srgb, var(--muted) 65%, transparent)); }
+.check.p1 { --pc: var(--p1); } .check.p2 { --pc: var(--p2); } .check.p3 { --pc: var(--p3); }
+.check.p3 { background: color-mix(in srgb, var(--p3) 10%, transparent); }
+.task .check:hover { transform: none; background: color-mix(in srgb, var(--pc, var(--muted)) 16%, transparent); }
+.task.done .check { background: var(--pc, color-mix(in srgb, var(--muted) 75%, transparent)); border-color: transparent; }
+.task.done .check::after { inset: 4px 5px 6px; }
+.task.done .task-title { text-decoration-color: color-mix(in srgb, var(--muted) 50%, transparent); }
+.sub .check.small, .week-item .check { border-radius: 50%; }
+.blk-todo .blk-check { border-radius: 6px; border-width: 1.6px; }
+.blk-todo .blk-check.on::after, .sub.done .check.small::after { border-color: var(--on-accent); }
+.pflag.p1 { border-color: var(--p1); } .pflag.p2 { border-color: var(--p2); }
+.pflag.p3 { border-color: var(--p3); background: color-mix(in srgb, var(--p3) 20%, transparent); }
+.task .task-focus { opacity: 0; transition: opacity .18s, background .18s; font-size: 11px; }
+.task:hover .task-focus, .task .task-focus:focus-visible { opacity: 1; }
+@media (hover: none) { .task .task-focus { opacity: .7; } }
+.side-item { border-radius: 10px; padding: 8px 10px; transition: background .18s; }
+.side-item:hover { background: color-mix(in srgb, var(--panel2) 70%, transparent); }
+.side input { border-radius: 12px; padding: 9px 12px; }
+.split { gap: 36px; }
+.drop-on { outline-width: 1.5px; }
+.ctx { border-radius: 14px; padding: 6px; box-shadow: 0 16px 44px rgba(40,35,20,.16); }
+.ctx > button { border-radius: 9px; transition: background .12s; }
+.ctx > button:hover { background: var(--panel2); color: var(--text); }
+.ctx > button.danger:hover { background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--danger); }
+
+/* timeline */
+.tl-ev, .wk-ev { border-radius: 10px; background: color-mix(in srgb, var(--c) 15%, var(--panel)); border-inline-start-width: 2.5px; }
+.tl-ev:hover { transform: none; box-shadow: none; background: color-mix(in srgb, var(--c) 22%, var(--panel)); }
+.tl-now, .tl-now::before { background: var(--p3); }
+.tl-now { height: 1.5px; }
+
+/* calendar */
+.cal-head { margin-bottom: 18px; }
+.grid { border-radius: 18px; }
+.dow { background: var(--panel); padding: 9px 0; }
+.day { padding: 6px 7px; min-height: 108px; }
+.day.other { background: color-mix(in srgb, var(--bg) 55%, var(--panel)); }
+.day.sel { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.day.today .day-n, .wk-day.today b, .day-add { color: var(--on-accent); }
+.ev { border-radius: 6px; padding: 2px 7px; border-inline-start-width: 2px; background: color-mix(in srgb, var(--c) 15%, transparent); }
+.week { border-radius: 20px; }
+.wk-ev:hover { box-shadow: 0 4px 14px rgba(40,35,20,.1); }
+
+/* habits */
+.ws-day { border: 0; box-shadow: inset 0 0 0 1px var(--line); border-radius: 16px; transition: background .18s; }
+.ws-day:hover { transform: none; background: color-mix(in srgb, var(--panel2) 60%, var(--panel)); }
+.ws-day.on { box-shadow: inset 0 0 0 1.5px var(--accent); background: var(--accent-soft); }
+.habit { border-radius: 20px; padding: 16px; transition: border-color .18s, background .2s; }
+.habit:hover { transform: none; box-shadow: none; border-color: color-mix(in srgb, var(--c) 40%, var(--line)); }
+.h-check { border-width: 2px; }
+.cell { border-radius: 7px; }
+
+/* notes and notebooks */
+.cover { border-radius: 18px; }
+.tcard, .pcard { border-radius: 16px; transition: border-color .18s, background .18s; }
+.tcard:hover, .pcard:hover { transform: none; box-shadow: none; border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+.blk-text code, .ti code { color: var(--p3); }
+.blk-callout .blk-main, .code-wrap { border-radius: 14px; }
+.slash { border-radius: 14px; box-shadow: 0 16px 44px rgba(40,35,20,.16); }
+.slash-it .si { border-radius: 10px; }
+.fmt { border-radius: 12px; box-shadow: 0 10px 30px rgba(40,35,20,.14); }
+.nb:hover .nb-cover { transform: translateY(-1px); }
+.shelf-bar input { border-radius: 12px; }
+.f-total { font-weight: 600; }
+.f-bar i { border-radius: 6px 6px 3px 3px; }
+
+/* dialogs and floating bits */
+dialog { border: 1px solid color-mix(in srgb, var(--text) 12%, var(--line)); border-radius: 22px; box-shadow: 0 24px 70px rgba(40,35,20,.2); }
+dialog[open] { animation: dlg .24s var(--ease); }
+dialog::backdrop { background: rgba(20,19,15,.38); backdrop-filter: blur(2px); }
+@keyframes dlg { from { opacity: 0; transform: translateY(8px) scale(.985); } }
+.dlg-form { padding: 24px; gap: 14px; }
+.dlg-form h3 { font-weight: 600; font-size: 18px; }
+.dlg-form input, .dlg-form select, .dlg-form textarea { border-radius: 12px; padding: 10px 13px; }
+#toast { border-radius: 14px; padding: 11px 20px; }
+#update-bar { border-radius: 18px; box-shadow: 0 18px 50px rgba(40,35,20,.2); }
+#focus-pill { box-shadow: 0 8px 24px rgba(40,35,20,.16); }
+.store-now { border-radius: 14px; }
+
+@media (max-width: 760px) {
+  #app { grid-template-columns: 1fr; }
+  #nav { background: color-mix(in srgb, var(--panel) 88%, transparent); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); border-top: 1px solid var(--line); padding: 4px 2px calc(4px + env(safe-area-inset-bottom)); }
+  .nav-item, .nav-spacer ~ .nav-item { font-size: 10.5px; padding: 6px 4px; }
+  .nav-item.active { background: none; box-shadow: none; color: var(--accent); }
+  .nav-spacer ~ .nav-item svg { width: 20px; height: 20px; }
+  #view { padding: 22px 16px 44px; }
+  .side-item { box-shadow: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #view.enter > *, dialog[open] { animation: none; }
+  .quick .hint { transition: none; }
+}
+
+/* focus: the new ring timer already follows the accent; just round it like the cards and keep
+   the play button readable on the sage accent in both modes */
+.fstage { border-radius: 24px; box-shadow: none; }
+.f-round.main { color: var(--on-accent); box-shadow: 0 6px 18px color-mix(in srgb, var(--ring) 28%, transparent); }
+.fstage.rest { --ring: var(--p1); }
+.f-set-row { align-items: end; }
+.tl-hour.midnight { border-top-color: color-mix(in srgb, var(--accent) 40%, var(--line)); }
