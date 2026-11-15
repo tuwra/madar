@@ -126,6 +126,8 @@ ui.calDay = todayStr(); ui.calMonth = null;
 let cleanup = null;
 function render() {
   cleanup?.(); cleanup = null;
+  // nothing that floats over a page outlives it: the format bar, the / and [[ menus, the right-click menu
+  for (const close of ['hideFmt', 'closeSlash', 'closeLink', 'closeMenu']) if (typeof window[close] === 'function') window[close]();
   view.classList.remove('full');
   // an open notebook gets the whole screen, like GoodNotes; its back button brings the sidebar back
   $('#app').classList.toggle('focus', ui.view === 'ink' && !!ui.notebookId);
@@ -191,7 +193,8 @@ function openDialog(html, onSubmit) {
     if (v === 'cancel') return;
     if (onSubmit?.(new FormData(f), v) === false) e.preventDefault();
   });
-  dlg.showModal();
+  // a dialog opened from another one replaces it instead of failing
+  if (!dlg.open) dlg.showModal();
   f.querySelector('[autofocus]')?.focus();
 }
 dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });

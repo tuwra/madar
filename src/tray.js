@@ -71,7 +71,7 @@ function focusClock(f) {
 function focusCard(f) {
   focusNow = f;
   if (!f) return '';
-  if (!f.active) return `<button class="focus-start" data-focus="toggle"><span class="fdot"></span>ابدأ جلسة تركيز</button>`;
+  if (!f.active) return '';
   const pct = f.mode === 'stop' || !f.dur ? 100 : Math.max(0, Math.round((f.left - (f.running ? Date.now() - f.at : 0)) / f.dur * 100));
   return `<div class="focus-card ${f.rest ? 'rest' : ''} ${f.running ? '' : 'paused'}">
     <div class="fc-ring" style="--p:${pct}"></div>

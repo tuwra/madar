@@ -79,7 +79,14 @@ const blk = (type = 'p', html = '') => {
   return b;
 };
 const blankPage = (parentId = null) => ({ id: uid(), title: '', icon: '📄', cover: null, parentId, updated: Date.now(), blocks: [blk('p')] });
-function touchPage() { if (curPage) { curPage.updated = Date.now(); save(); } }
+function touchPage() {
+  if (!curPage) return;
+  curPage.updated = Date.now(); save();
+  // once the page has words, the template chips step aside and the word count keeps up
+  const words = curPage.blocks.map(textOf).join(' ').split(/\s+/).filter(Boolean).length;
+  const meta = document.querySelector('.doc-meta'); if (meta) meta.textContent = `${words} كلمة · الحين`;
+  if (words || curPage.title) document.querySelector('.tpl-inline')?.remove();
+}
 const childrenOf = id => state.pages.filter(p => (p.parentId || null) === id);
 function ancestors(p) { const out = []; let c = p; while (c?.parentId) { c = state.pages.find(x => x.id === c.parentId); if (c) out.unshift(c); } return out; }
 
@@ -641,7 +648,7 @@ function mathHtml(src) {
 /* ---------- formatting toolbar on text selection ---------- */
 let fmtBar = null, fmtRange = null;
 document.addEventListener('selectionchange', () => {
-  if (ui.view !== 'notes') return;
+  if (ui.view !== 'notes') return hideFmt();
   const s = getSelection();
   const host = s.rangeCount && s.anchorNode && (s.anchorNode.nodeType === 1 ? s.anchorNode : s.anchorNode.parentElement)?.closest('.blk-text');
   if (!host || s.isCollapsed || slash.open) return hideFmt();
@@ -672,18 +679,46 @@ function wrapSelection(tag, attrs = {}) {
   r.insertNode(el);
   s.removeAllRanges(); const nr = document.createRange(); nr.selectNodeContents(el); s.addRange(nr);
 }
+// colour (or clear) the selection: recolours an existing highlight instead of nesting a new one inside it,
+// and clearing only removes highlights, never bold or links
+function setMark(c) {
+  const s = getSelection(); if (!s.rangeCount || s.isCollapsed) return;
+  const r = s.getRangeAt(0), anc = r.commonAncestorContainer;
+  const outer = (anc.nodeType === 1 ? anc : anc.parentElement).closest('mark');
+  let last;
+  if (outer) {
+    if (c) outer.dataset.c = c; else outer.replaceWith(...outer.childNodes);
+    last = c ? outer : null;
+  } else {
+    const frag = r.extractContents();
+    frag.querySelectorAll('mark').forEach(m => m.replaceWith(...m.childNodes));
+    if (c) { last = document.createElement('mark'); last.dataset.c = c; last.appendChild(frag); r.insertNode(last); }
+    else { const tail = frag.lastChild; r.insertNode(frag); last = tail; }
+  }
+  // done: drop the selection after the change, so the bar goes away
+  const end = document.createRange();
+  if (last?.isConnected) end.setStartAfter(last); else end.setStart(r.endContainer, r.endOffset);
+  end.collapse(true); s.removeAllRanges(); s.addRange(end);
+}
 function applyFmt(f, c) {
   const s = getSelection();
   if (fmtRange && !s.rangeCount) s.addRange(fmtRange);
   const host = (s.anchorNode?.nodeType === 1 ? s.anchorNode : s.anchorNode?.parentElement)?.closest('.blk-text');
   if (!host) return;
-  if (f === 'link') return fmtLink();
-  if (f === 'code') wrapSelection('code');
-  else if (f === 'mark') wrapSelection('mark', { c });
-  else if (f === 'unmark') { const t = s.toString(); document.execCommand('insertText', false, t); }
+  if (f === 'link') { hideFmt(); return fmtLink(); }
+  if (f === 'code') { wrapSelection('code'); const sel = getSelection(); sel.collapseToEnd(); }
+  else if (f === 'mark') setMark(c);
+  else if (f === 'unmark') setMark(null);
   else document.execCommand(f);
+  if (getSelection().isCollapsed) hideFmt();
+  host.normalize();
   const b = blockOf(host); b.html = sanitize(host.innerHTML); touchPage();
 }
+// the bar never outstays its selection: a click elsewhere, a scroll or Esc puts it away
+document.addEventListener('mousedown', e => { if (fmtBar && !fmtBar.hidden && !e.target.closest('.fmt')) hideFmt(); }, true);
+document.addEventListener('scroll', () => hideFmt(), true);
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && fmtBar && !fmtBar.hidden) { hideFmt(); getSelection().collapseToEnd(); } });
+window.addEventListener('blur', () => hideFmt());
 function fmtLink() {
   const s = getSelection(); if (!s.rangeCount || s.isCollapsed) return toast('حدد النص اللي تبي تحطه رابط');
   const range = s.getRangeAt(0).cloneRange();
