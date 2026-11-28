@@ -1403,3 +1403,4 @@ dialog::backdrop { background: rgba(20,19,15,.38); backdrop-filter: blur(2px); }
   .cal-head { flex-wrap: wrap; }
   .cal-head h1 { flex-basis: 100%; }
 }
+.goal-soon { font-size: 12px; font-weight: 500; color: var(--accent); background: color-mix(in srgb, var(--accent) 15%, transparent); padding: 2px 8px; border-radius: 99px; margin-inline-start: 6px; vertical-align: middle; }
