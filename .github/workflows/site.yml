@@ -41,6 +41,9 @@ jobs:
           mkdir -p _site
           cp -R site/. _site/
           cp -R src _site/app
+          # stamp this build so phones don't keep old files: every script and style gets ?v=<commit>
+          V=${GITHUB_SHA::8}
+          sed -i -E "s#(src|href)=\"([a-z0-9/._-]+\.(js|css))\"#\1=\"\2?v=$V\"#g; s#<meta charset=\"utf-8\">#<meta charset=\"utf-8\"><meta name=\"build\" content=\"$V\">#" _site/app/index.html
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site

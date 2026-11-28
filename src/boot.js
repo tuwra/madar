@@ -37,3 +37,18 @@ function migrate(st) {
   if (addOnboarding(state)) flush();
   render();
 })();
+
+// the website: when the phone comes back to Madar and a newer build is online, load it
+(() => {
+  const mine = document.querySelector('meta[name="build"]')?.content;
+  if (!mine || desktop || window.Capacitor) return;
+  const check = async () => {
+    if (document.hidden) return;
+    try {
+      const html = await (await fetch(location.pathname + '?b=' + Date.now(), { cache: 'no-store' })).text();
+      const now = html.match(/name="build" content="([^"]+)"/)?.[1];
+      if (now && now !== mine) { flush(); location.reload(); }
+    } catch { /* offline */ }
+  };
+  document.addEventListener('visibilitychange', check); check();
+})();
