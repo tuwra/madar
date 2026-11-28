@@ -200,6 +200,7 @@ ipcMain.handle('ask', async (e, { message, detail, buttons }) => {
 });
 
 /* ---------- window ---------- */
+const alive = w => !!w && !w.isDestroyed();
 let mainWin = null, tray = null, trayWin = null, quitting = false, trayReady = false;
 function createWindow() {
   const win = mainWin = new BrowserWindow({
@@ -345,10 +346,17 @@ ipcMain.handle('tray:openItem', (_e, name, id) => {
 });
 ipcMain.handle('tray:hide', () => trayWin?.hide());
 // while quitting the windows are already gone, so a last save must not touch them
-const alive = w => !!w && !w.isDestroyed();
 ipcMain.on('state:changed', () => { if (quitting) return; updateTrayTitle(); if (alive(trayWin) && trayWin.isVisible()) trayWin.webContents.send('tray:refresh'); });
 
-app.on('before-quit', () => { quitting = true; });
+// before quitting, wait (up to 4 seconds) until the app has written everything to disk
+let savedForQuit = false;
+app.on('before-quit', async e => {
+  quitting = true;
+  if (savedForQuit || !alive(mainWin)) return;
+  e.preventDefault(); savedForQuit = true;
+  try { await Promise.race([mainWin.webContents.executeJavaScript('window.madarSaveAll?.()'), new Promise(r => setTimeout(r, 4000))]); } catch { /* quit anyway */ }
+  app.quit();
+});
 app.on('madar-quit-for-update', () => { quitting = true; });
 ipcMain.handle('apple:sync', (_e, items) => apple.sync(items));
 ipcMain.handle('apple:clear', () => apple.clear());

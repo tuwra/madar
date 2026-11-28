@@ -93,6 +93,13 @@ function flush() {
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); });
 window.addEventListener('pagehide', flush);
+// called by the Mac/Windows app right before it quits: finish any typing, then wait for the write
+window.madarSaveAll = async () => {
+  document.activeElement?.blur?.();
+  clearTimeout(saveTimer); saveTimer = null;
+  if (store.ready) await store.saveState(state);
+  return true;
+};
 
 function newTask(title, listId = 'inbox', due = null, priority = 0) {
   return { id: uid(), title, listId, due, time: null, priority, notes: '', done: false, doneAt: null, created: Date.now() };
