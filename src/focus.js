@@ -73,9 +73,18 @@ function focusChips(t) {
   const m = focusMins(s => s.taskId === t.id);
   return (m ? `<span class="chip">⏱ ${fmtMins(m)}</span>` : '') + (t.link ? `<span class="chip link-chip" data-act="task-link" title="افتح الصفحة في الدفتر">📓 الصفحة</span>` : '');
 }
+// only what matters now: today, this week and recent late tasks; never done ones or tasks forgotten long ago
+function focusGroups(td) {
+  const open = state.tasks.filter(t => !t.done).sort(byTask), cur = state.tasks.find(t => t.id === timer.taskId && !t.done);
+  const today = open.filter(t => t.due === td), late = open.filter(t => t.due && t.due < td && t.due >= addDays(td, -7));
+  const week = weekTasks(), seen = new Set([...today, ...late, ...week]);
+  const g = [['اليوم', today], ['متأخرة', late], ['هذا الأسبوع', week]];
+  if (cur && !seen.has(cur)) g.unshift(['الحالية', [cur]]);
+  return g.filter(x => x[1].length);
+}
 function renderFocus() {
   if (!timerActive()) resetClock();
-  const td = todayStr(), p = pomo(), open = state.tasks.filter(t => !t.done).sort(byTask);
+  const td = todayStr(), p = pomo(), groups = focusGroups(td), open = groups.flatMap(g => g[1]);
   const days = Array.from({ length: 7 }, (_, i) => addDays(td, i - 6)), tot = days.map(d => focusMins(s => s.day === d)), max = Math.max(60, ...tot);
   const byT = new Map(); for (const s of state.sessions.filter(x => x.day === td)) { const k = s.taskId || ''; byT.set(k, (byT.get(k) || 0) + s.mins); }
   const locked = timerActive();
@@ -104,7 +113,7 @@ function renderFocus() {
         ${editable ? '<div class="fs-adjust"><button data-act="focus-add" data-m="-5">−٥ د</button><button data-act="focus-add" data-m="5">+٥ د</button></div>' : ''}
         ${timer.mode === 'custom' && !locked ? `<div class="f-presets">${[15, 30, 45, 60, 120, 240].map(m => `<button class="chip-btn ${timer.customMins === m ? 'on' : ''}" data-act="focus-mins" data-m="${m}">${fmtMins(m)}</button>`).join('')}
           <label class="f-custom"><input type="number" id="f-h" min="0" max="23" value="${Math.floor(timer.customMins / 60)}"><span>ساعة</span><input type="number" id="f-m" min="0" max="59" value="${timer.customMins % 60}"><span>دقيقة</span></label></div>` : ''}
-        <label class="f-task"><span>المهمة</span><select id="f-task"><option value="">بدون مهمة</option>${open.map(t => `<option value="${t.id}" ${t.id === timer.taskId ? 'selected' : ''}>${esc(t.title)}</option>`).join('')}</select></label>
+        <label class="f-task"><span>المهمة</span><select id="f-task"><option value="">${open.length ? 'بدون مهمة' : 'خلصت مهام اليوم 🎉'}</option>${groups.map(([n, ts]) => `<optgroup label="${n}">${ts.map(t => `<option value="${t.id}" ${t.id === timer.taskId ? 'selected' : ''}>${esc(t.title)}</option>`).join('')}</optgroup>`).join('')}</select></label>
       </div>
       <div class="fs-foot"><span>اليوم ${fmtMins(focusMins(s => s.day === td))} تركيز</span><span class="fs-keys">مسافة: ابدأ أو أوقف · F: ملء الشاشة</span><b id="f-now" dir="ltr"></b></div>
     </section>

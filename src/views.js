@@ -244,6 +244,8 @@ function taskMenu(t, x, y) {
     '-',
     { label: 'إضافة مهمة فرعية', run: () => { ui.openTask = t.id; render(); setTimeout(() => $(`[data-task="${t.id}"] .sub-add input`)?.focus()); } },
     { label: 'تكرار', run: () => { state.tasks.push({ ...structuredClone(t), id: uid(), created: Date.now(), done: false, doneAt: null }); save(); render(); } },
+    { label: 'نسخ النص', run: async () => { try { await navigator.clipboard.writeText(t.title + (t.notes ? '\n' + t.notes : '')); toast('انسخت'); } catch { toast('ما قدرت أنسخ'); } } },
+    { label: 'ربط بهدف', run: () => taskDialog(t.id) },
     { label: 'تفاصيل', run: () => taskDialog(t.id) },
     { label: 'حذف', danger: true, run: () => { state.tasks = state.tasks.filter(x => x !== t); save(); render(); toast('انحذفت المهمة'); } },
   ]);
@@ -495,3 +497,13 @@ document.addEventListener('focusout', e => {
   const t = state.tasks.find(x => x.id === e.target.closest('[data-task]').dataset.task), s = t?.subs.find(x => x.id === e.target.closest('[data-sub]').dataset.sub);
   if (s) { s.text = e.target.textContent.trim() || s.text; save(); }
 });
+
+/* ---------- phones: four tabs plus a "more" sheet for the rest ---------- */
+A['nav-more'] = () => {
+  const items = $$('#nav .nav-item:not(.main)');
+  const sheet = document.createElement('div'); sheet.className = 'more-sheet';
+  sheet.innerHTML = `<div class="more-panel"><i class="more-grip"></i><div class="more-grid">${items.map((b, i) => `<button class="more-item ${b.classList.contains('active') ? 'on' : ''}" data-i="${i}">${b.innerHTML}</button>`).join('')}</div></div>`;
+  const close = () => { sheet.classList.remove('open'); setTimeout(() => sheet.remove(), 200); };
+  sheet.addEventListener('click', e => { const b = e.target.closest('.more-item'); close(); if (b) items[+b.dataset.i].click(); });
+  document.body.appendChild(sheet); requestAnimationFrame(() => sheet.classList.add('open'));
+};

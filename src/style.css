@@ -76,8 +76,8 @@ h2 { font-size: 15px; color: var(--muted); font-weight: 600; margin: 28px 0 8px;
   flex: none; margin-top: 2px; padding: 0; position: relative;
 }
 .check.p1 { --pc: #3b82f6; } .check.p2 { --pc: #f59e0b; } .check.p3 { --pc: #ef4444; }
-.task.done .check { background: var(--pc, var(--muted)); }
-.task.done .check::after { content: ''; position: absolute; inset: 3px 5px 5px; border: solid #fff; border-width: 0 0 2px 2px; transform: rotate(-45deg) translate(-1px, 1px); }
+.task.done .check, .goal-task.done .check { background: var(--pc, var(--muted)); }
+.task.done .check::after, .goal-task.done .check::after { content: ''; position: absolute; inset: 3px 5px 5px; border: solid #fff; border-width: 0 0 2px 2px; transform: rotate(-45deg) translate(-1px, 1px); }
 .task-body { flex: 1; min-width: 0; cursor: pointer; }
 .task.done .task-title { text-decoration: line-through; color: var(--muted); }
 .task-meta { display: flex; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
@@ -806,7 +806,8 @@ dialog { width: min(520px, calc(100vw - 32px)); max-height: calc(100vh - 40px); 
 
 /* iPhone and iPad: keep clear of the status bar, the notch and the home indicator */
 #app { padding-top: env(safe-area-inset-top, 0px); padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-area-inset-right, 0px); }
-.ios-app body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; overscroll-behavior: none; }
+.ios-app body { overscroll-behavior: none; }
+.ios-app button, .ios-app #nav, .ios-app .check, .ios-app canvas { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .ios-app [contenteditable="true"], .ios-app input, .ios-app textarea { -webkit-user-select: text; user-select: text; }
 .ios-app #nav { padding-bottom: max(8px, env(safe-area-inset-bottom, 0px)); }
 .ios-app .ink-float { bottom: max(16px, calc(env(safe-area-inset-bottom, 0px) + 6px)); }
@@ -1188,9 +1189,54 @@ dialog { width: min(520px, calc(100vw - 32px)); max-height: calc(100vh - 40px); 
 .week-suggest > b { display: block; font-size: 13px; font-weight: 500; color: var(--muted); margin-bottom: 4px; }
 
 
-/* phones: nine items don't fit across, so the bar scrolls sideways instead of squashing them */
+/* phones: a tab bar of four plus "more", like a native app */
+.nav-more, .more-sheet { display: none; }
 @media (max-width: 760px) {
-  #nav { justify-content: flex-start; overflow-x: auto; scrollbar-width: none; }
-  #nav::-webkit-scrollbar { display: none; }
-  .nav-item { flex: 1 0 60px; white-space: nowrap; }
+  #nav { justify-content: space-around; padding-top: 6px; background: color-mix(in srgb, var(--panel) 92%, transparent); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+  .nav-item:not(.main) { display: none; }
+  .nav-more { display: flex; }
+  .nav-item { flex: 1; font-size: 11px; gap: 3px; padding: 4px 2px; border-radius: 12px; color: var(--muted); }
+  .nav-item svg { width: 24px; height: 24px; }
+  .nav-item.active { color: var(--accent); }
+  #view { padding: calc(14px + env(safe-area-inset-top)) 16px 28px; }
+  .page-head { flex-wrap: wrap; gap: 12px; }
+  .page-head h1 { font-size: 26px; }
+  .task, .goal-task, .plan-item { min-height: 46px; }
+  .card, .goal { border-radius: 16px; }
+  input, select, textarea { font-size: 16px; } /* stops iPhone zooming into fields */
+  .more-sheet { display: block; position: fixed; inset: 0; z-index: 90; background: rgb(0 0 0 / 0); transition: background .2s; }
+  .more-sheet.open { background: rgb(0 0 0 / .35); }
+  .more-panel { position: absolute; inset: auto 0 0 0; background: var(--panel); border-radius: 22px 22px 0 0; padding: 10px 16px calc(18px + env(safe-area-inset-bottom)); transform: translateY(100%); transition: transform .22s ease; }
+  .more-sheet.open .more-panel { transform: none; }
+  .more-grip { display: block; width: 38px; height: 5px; border-radius: 3px; background: var(--line); margin: 0 auto 14px; }
+  .more-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .more-item { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 14px 6px; border: 1px solid var(--line); border-radius: 16px; background: var(--panel2); color: var(--text); font-size: 13px; }
+  .more-item svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+  .more-item.on { color: var(--accent); border-color: var(--accent); }
+  .goal-new { flex-wrap: wrap; }
+  .goal-new input { flex: 1 1 100%; }
 }
+
+/* ===== goals ===== */
+.goal-new { display: flex; gap: 8px; margin: 6px 0 22px; }
+.goal-new input { flex: 1; }
+.goal-sec { margin-bottom: 26px; }
+.goal-sec h2 { font-size: 17px; margin: 0 0 10px; }
+.goal-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+.goal { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.goal.done { border-color: color-mix(in srgb, var(--accent) 50%, var(--line)); }
+.goal-top { display: flex; align-items: center; gap: 10px; }
+.goal-top b { font-size: 15px; }
+.goal-pct { font-weight: 700; color: var(--accent); font-size: 14px; min-width: 40px; }
+.goal-bar { height: 7px; border-radius: 4px; background: var(--panel2); overflow: hidden; }
+.goal-bar i { display: block; height: 100%; background: var(--accent); border-radius: inherit; transition: width .3s; }
+.goal-tasks { display: flex; flex-direction: column; gap: 2px; }
+.goal-task { display: flex; align-items: center; gap: 8px; font-size: 14px; padding: 4px 0; }
+.goal-task span { flex: 1; }
+.goal-task.done span { text-decoration: line-through; color: var(--muted); }
+.goal-task small { color: var(--muted); font-size: 12px; }
+.goal-add input { width: 100%; border: 0; background: none; padding: 6px 0; font-size: 14px; }
+.goal-old { margin-top: 10px; color: var(--muted); }
+.goal-old summary { cursor: pointer; padding: 6px 0; }
+.goal-row { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+

@@ -130,7 +130,8 @@ function render() {
   // an open notebook gets the whole screen, like GoodNotes; its back button brings the sidebar back
   $('#app').classList.toggle('focus', ui.view === 'ink' && !!ui.notebookId);
   $$('#nav [data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === ui.view));
-  ({ today: renderToday, tasks: renderTasks, habits: renderHabits, focus: renderFocus, calendar: renderCalendar, notes: renderNotes, ink: renderInk })[ui.view]();
+  $('#nav .nav-more')?.classList.toggle('active', !!$(`#nav .nav-item:not(.main)[data-view="${ui.view}"]`));
+  ({ today: renderToday, tasks: renderTasks, habits: renderHabits, goals: renderGoals, focus: renderFocus, calendar: renderCalendar, notes: renderNotes, ink: renderInk })[ui.view]();
   try { localStorage.setItem('madar-ui', JSON.stringify({ view: ui.view, taskFilter: ui.taskFilter, pageId: ui.pageId, notebookId: ui.notebookId, inkPage: ui.inkPage })); } catch { /* ignore */ }
 }
 function go(v, extra = {}) { Object.assign(ui, { view: v }, extra); view.scrollTop = 0; render(); }
@@ -202,10 +203,12 @@ function taskDialog(id) {
     <div class="row"><label>التاريخ<input type="date" name="due" value="${t.due || ''}"></label><label>الوقت<input type="time" name="time" value="${t.time || ''}"></label></div>
     <div class="row"><label>الأولوية<select name="priority">${PRI.map((p, i) => `<option value="${i}" ${i === t.priority ? 'selected' : ''}>${p}</option>`).join('')}</select></label>
     <label>القائمة<select name="listId">${state.lists.map(l => `<option value="${l.id}" ${l.id === t.listId ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select></label></div>
+    <label>الهدف<select name="goalId">${goalOptions(t.goalId)}</select></label>
     ${repeatFields(t.repeat)}
     ${actions(true)}`, (fd, v) => {
     if (v === 'delete') state.tasks = state.tasks.filter(x => x !== t);
     else {
+      if (fd.get('goalId')) t.goalId = fd.get('goalId'); else delete t.goalId;
       const repeat = readRepeat(fd);
       Object.assign(t, { title: fd.get('title').trim() || t.title, notes: fd.get('notes'), due: fd.get('due') || null, time: fd.get('time') || null, priority: +fd.get('priority'), listId: fd.get('listId'), repeat });
       if (repeat && !t.due) t.due = firstDue(repeat);
