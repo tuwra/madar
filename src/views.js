@@ -28,27 +28,75 @@ function taskRow(t, { showList = true } = {}) {
 const ghostRow = t => `<div class="task ghost" data-task="${t.id}" data-act="edit" title="تتكرر ${repeatLabel(t.repeat)}"><span class="check p${t.priority}"></span><div class="task-body"><div class="task-title">${esc(t.title)}</div><div class="task-meta"><span class="chip rep-chip">🔁 ${repeatLabel(t.repeat)}</span></div></div></div>`;
 const taskList2 = (tasks, opt) => tasks.length ? tasks.map(t => taskRow(t, opt)).join('') : '';
 
+/* ---------- the schedule's day runs from 4:00 to 3:59 the next morning ---------- */
+const DAY_START = 4 * 60;
+// an event's minutes on its own date; an end at or before the start runs past midnight
+const evSpan = e => { const s = minutes(e.start); let en = e.end ? minutes(e.end) : s + 60; if (en <= s) en += 1440; return [s, en]; };
+const isMulti = e => !!e.endDate && e.endDate > e.date;
+const onDay = (e, ds) => (isMulti(e) ? e.date <= ds && ds <= e.endDate : e.date === ds);
+const hourLabel = h => `${(h + DAY_START / 60) % 24}:00`;
+// minutes after 4:00 of day `ds` → the real date and time
+const atOffset = (ds, off) => { const m = off + DAY_START; return m >= 1440 ? { date: addDays(ds, 1), time: hhmm(m - 1440) } : { date: ds, time: hhmm(m) }; };
+// the day a moment belongs to on the schedule: 1:00 at night is still yesterday
+const schedDay = () => (new Date().getHours() * 60 < DAY_START ? addDays(todayStr(), -1) : todayStr());
+function nowOffset(ds) {
+  if (schedDay() !== ds) return null;
+  const n = new Date(); return (n.getHours() * 60 + n.getMinutes() - DAY_START + 1440) % 1440;
+}
+// timed one-day events and tasks on day `ds`, placed as minutes after 4:00
+function dayItems(ds) {
+  const next = addDays(ds, 1), evs = [], tks = [];
+  for (const e of state.events) {
+    if (!e.start || isMulti(e)) continue;
+    const [s, en] = evSpan(e);
+    if (e.date === ds && s >= DAY_START) evs.push({ e, s: s - DAY_START, en: Math.min(1440, en - DAY_START) });
+    else if (e.date === next && s < DAY_START) evs.push({ e, s: s + 1440 - DAY_START, en: Math.min(1440, en + 1440 - DAY_START) });
+  }
+  for (const t of state.tasks) {
+    if (!t.time) continue;
+    const m = minutes(t.time);
+    if (t.due === ds && m >= DAY_START) tks.push({ t, m: m - DAY_START });
+    else if (t.due === next && m < DAY_START) tks.push({ t, m: m + 1440 - DAY_START });
+  }
+  return { evs, tks };
+}
+const allDayOf = ds => state.events.filter(e => onDay(e, ds) && (!e.start || isMulti(e)));
+const eventsOn = ds => state.events.filter(e => onDay(e, ds)).sort((a, b) => (isMulti(b) - isMulti(a)) || (a.start || '').localeCompare(b.start || ''));
+function evTime(e, ds) {
+  if (isMulti(e)) {
+    const n = Math.round((parseYmd(ds) - parseYmd(e.date)) / 864e5) + 1, all = Math.round((parseYmd(e.endDate) - parseYmd(e.date)) / 864e5) + 1;
+    return `يوم ${n} من ${all}${e.start && ds === e.date ? ' · ' + e.start : ''}${e.end && ds === e.endDate ? ' · لين ' + e.end : ''}`;
+  }
+  return e.start ? `${e.start}${e.end ? ' – ' + e.end : ''}` : 'طوال اليوم';
+}
+// moving an event keeps a multi-day one just as long
+function moveEvent(ev, date) {
+  if (isMulti(ev)) ev.endDate = addDays(date, Math.round((parseYmd(ev.endDate) - parseYmd(ev.date)) / 864e5));
+  ev.date = date;
+}
+
 /* ---------- today ---------- */
-function agendaItem(e) {
-  return `<div class="agenda-item" data-act="event" data-ev="${e.id}" style="--c:${e.color}"><span class="bar"></span><span class="time">${e.start ? `${e.start}${e.end ? ' – ' + e.end : ''}` : 'طوال اليوم'}</span><span>${esc(e.title)}</span></div>`;
+function agendaItem(e, ds = e.date) {
+  return `<div class="agenda-item" data-act="event" data-ev="${e.id}" style="--c:${e.color}"><span class="bar"></span><span class="time">${evTime(e, ds)}</span><span>${esc(e.title)}</span></div>`;
 }
 function timeline(ds) {
-  const evs = state.events.filter(e => e.date === ds && e.start);
-  const tks = state.tasks.filter(t => t.due === ds && t.time);
-  const allDay = state.events.filter(e => e.date === ds && !e.start);
-  const starts = [...evs.map(e => minutes(e.start)), ...tks.map(t => minutes(t.time))];
-  const from = Math.min(7, ...starts.map(m => Math.floor(m / 60))), to = Math.max(22, ...evs.map(e => Math.ceil(minutes(e.end || e.start) / 60)));
-  const H = 46, now = new Date(), nowM = now.getHours() * 60 + now.getMinutes();
-  let html = `<div class="tl" data-day="${ds}" style="--h:${H}px;height:${(to - from) * H}px" data-from="${from}">`;
-  for (let h = from; h < to; h++) html += `<div class="tl-hour" data-act="tl-slot" data-h="${h}" style="top:${(h - from) * H}px"><span>${h}:00</span></div>`;
-  for (const e of evs) {
-    const s = minutes(e.start), en = Math.max(s + 20, minutes(e.end || hhmm(s + 60)));
-    html += `<div class="tl-ev" data-act="event" data-ev="${e.id}" style="--c:${e.color};top:${(s / 60 - from) * H}px;height:${(en - s) / 60 * H - 3}px"><b>${esc(e.title)}</b><small>${e.start}${e.end ? ' – ' + e.end : ''}</small></div>`;
+  const { evs, tks } = dayItems(ds), allDay = allDayOf(ds);
+  const H = 46, now = nowOffset(ds);
+  let html = `<div class="tl" data-day="${ds}" style="--h:${H}px;height:${24 * H}px">`;
+  for (let h = 0; h < 24; h++) html += `<div class="tl-hour ${h === 20 ? 'midnight' : ''}" data-act="tl-slot" data-h="${h}" style="top:${h * H}px"><span>${hourLabel(h)}</span></div>`;
+  for (const { e, s, en } of evs) {
+    html += `<div class="tl-ev" data-act="event" data-ev="${e.id}" style="--c:${e.color};top:${s / 60 * H}px;height:${(Math.max(en, s + 20) - s) / 60 * H - 3}px"><b>${esc(e.title)}</b><small>${e.start}${e.end ? ' – ' + e.end : ''}</small></div>`;
   }
-  for (const t of tks) html += `<div class="tl-task ${t.done ? 'done' : ''}" data-act="edit" data-task="${t.id}" style="top:${(minutes(t.time) / 60 - from) * H}px">○ ${esc(t.title)}</div>`;
-  if (ds === todayStr() && nowM / 60 >= from && nowM / 60 <= to) html += `<div class="tl-now" style="top:${(nowM / 60 - from) * H}px"></div>`;
+  for (const { t, m } of tks) html += `<div class="tl-task ${t.done ? 'done' : ''}" data-act="edit" data-task="${t.id}" style="top:${m / 60 * H}px">○ ${esc(t.title)}</div>`;
+  if (now !== null) html += `<div class="tl-now" style="top:${now / 60 * H}px"></div>`;
   html += '</div>';
-  return (allDay.length ? `<div class="tl-allday">${allDay.map(agendaItem).join('')}</div>` : '') + html;
+  return (allDay.length ? `<div class="tl-allday">${allDay.map(e => agendaItem(e, ds)).join('')}</div>` : '') + html;
+}
+// scroll a schedule so "now" (or 8:00) is in view
+function scrollTimeline(box, H = 46) {
+  if (!box) return;
+  const nowEl = box.querySelector('.tl-now');
+  box.scrollTop = nowEl ? Math.max(0, nowEl.offsetTop - 120) : (8 * 60 - DAY_START) / 60 * H - 10;
 }
 /* ---------- weekly tasks: no set day, just has to be done this week. The week starts on Sunday ---------- */
 const curWeek = () => weekStart(todayStr());
@@ -78,12 +126,15 @@ A['week-today'] = a => {
   const t = state.tasks.find(x => x.id === a.closest('[data-task]').dataset.task);
   if (t) { t.due = todayStr(); delete t.week; save(); render(); }
 };
+const DAY_WORDS = { '-1': 'أمس', 0: 'اليوم', 1: 'بكرة' };
 function renderToday() {
   const td = todayStr(), h = new Date().getHours();
+  ui.dayOff = [-1, 0, 1].includes(ui.dayOff) ? ui.dayOff : 0;
+  const ds = addDays(td, ui.dayOff), word = DAY_WORDS[ui.dayOff];
   const late = state.tasks.filter(t => !t.done && t.due && t.due < td).sort(byTask);
-  const today = state.tasks.filter(t => t.due === td).sort((a, b) => a.done - b.done || byTask(a, b));
-  const all = [...late, ...today], done = all.filter(t => t.done).length, pct = all.length ? Math.round(done / all.length * 100) : 0;
-  const evCount = state.events.filter(e => e.date === td).length;
+  const today = state.tasks.filter(t => t.due === ds).sort((a, b) => a.done - b.done || byTask(a, b));
+  const all = today, done = all.filter(t => t.done).length, pct = all.length ? Math.round(done / all.length * 100) : 0;
+  const evCount = eventsOn(td).length;
   const pages = [...state.pages].sort((a, b) => b.updated - a.updated).slice(0, 4);
   const books = [...state.notebooks].sort((a, b) => (b.opened || 0) - (a.opened || 0)).slice(0, 4);
   view.innerHTML = `<div class="wrap wide dash">
@@ -92,24 +143,24 @@ function renderToday() {
       <div class="sub">${fmt(td, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })} · ${hijri(td)}</div>
     </div>
     <div class="stats">
-      <button class="stat" data-act="go-filter" data-f="today"><b>${all.length - done}</b><span>مهام باقية</span></button>
+      <button class="stat" data-act="go-filter" data-f="today"><b>${state.tasks.filter(t => t.due === td && !t.done).length}</b><span>مهام باقية</span></button>
       <button class="stat ${late.length ? 'warn' : ''}" data-act="go-filter" data-f="today"><b>${late.length}</b><span>متأخرة</span></button>
       <button class="stat" data-act="go" data-view="calendar"><b>${evCount}</b><span>مواعيد اليوم</span></button>
     </div></div>
     ${planBar()}
     <div class="dash-grid">
       <section class="card tasks-card">
-        <div class="card-top">${ring(pct)}<div><b>${all.length ? (done === all.length ? 'خلّصت كل مهام اليوم 🎉' : `أنجزت ${done} من ${all.length}`) : 'يومك فاضي'}</b><small>${all.length && done < all.length ? 'كمّل، باقي شوي' : 'أضف شي تبي تسويه'}</small></div></div>
-        ${quickAdd({ due: td, placeholder: 'وش بتسوي اليوم؟' })}
+        <div class="seg-tabs day-seg">${[-1, 0, 1].map(n => `<button class="${ui.dayOff === n ? 'on' : ''}" data-act="day-off" data-n="${n}">${DAY_WORDS[n]}</button>`).join('')}</div>
+        <div class="card-top">${ring(pct)}<div><b>${all.length ? (done === all.length ? `خلّصت كل مهام ${word} 🎉` : `أنجزت ${done} من ${all.length}`) : (ui.dayOff ? 'يوم فاضي' : 'يومك فاضي')}</b><small>${ui.dayOff ? fmt(ds, { weekday: 'long', day: 'numeric', month: 'long' }) : all.length && done < all.length ? 'كمّل، باقي شوي' : 'أضف شي تبي تسويه'}</small></div></div>
+        ${quickAdd({ due: ds, placeholder: ui.dayOff ? `مهمة ل${word}…` : 'وش بتسوي اليوم؟' })}
         <div class="card-list">
-          ${late.length ? `<h2>متأخرة</h2>${taskList2(late)}` : ''}
-          ${today.length ? `${late.length ? '<h2>اليوم</h2>' : ''}${taskList2(today)}` : (!late.length ? `<div class="empty-box">${EMPTY_ART}<span>ما عندك مهام اليوم</span></div>` : '')}
-          ${all.length === done ? weekSuggest() : ''}
+          ${today.length ? taskList2(today) : `<div class="empty-box">${EMPTY_ART}<span>${ui.dayOff ? `ما فيه مهام ل${word}` : 'ما عندك مهام اليوم'}</span></div>`}
+          ${!ui.dayOff && all.length === done ? weekSuggest() : ''}
         </div>
       </section>
       <section class="card tl-card">
         <div class="card-head"><h3>جدول اليوم</h3><button class="btn small ghost" data-act="add-event" data-day="${td}">＋ موعد</button></div>
-        <div class="tl-scroll">${timeline(td)}</div>
+        <div class="tl-scroll">${timeline(schedDay())}</div>
       </section>
       <section class="card qn-card">
         <div class="card-head"><h3>ملاحظة سريعة</h3></div>
@@ -125,8 +176,7 @@ function renderToday() {
         </div>
       </section>
     </div></div>`;
-  const tl = $('.tl-scroll'); const nowEl = $('.tl-now');
-  if (tl) tl.scrollTop = nowEl ? Math.max(0, nowEl.offsetTop - 120) : 0;
+  scrollTimeline($('.tl-card .tl-scroll'));
 }
 
 /* ---------- tasks ---------- */
@@ -306,18 +356,17 @@ function renderCalendar() {
   let cells = '';
   for (let i = 0; i < 42; i++) {
     const d = new Date(start); d.setDate(start.getDate() + i); const ds = ymd(d);
-    const evs = state.events.filter(e => e.date === ds).sort((a, b) => (a.start || '').localeCompare(b.start || ''));
+    const evs = eventsOn(ds);
     const ts = state.tasks.filter(t => t.due === ds).sort(byTask);
     const items = [
-      ...evs.map(e => `<div class="ev" style="--c:${e.color}" data-act="event" data-ev="${e.id}" draggable="true">${e.start ? e.start + ' ' : ''}${esc(e.title)}</div>`),
+      ...evs.map(e => `<div class="ev ${isMulti(e) ? `multi ${ds === e.date ? 'first' : ''} ${ds === e.endDate ? 'last' : ''}` : ''}" style="--c:${e.color}" data-act="event" data-ev="${e.id}" draggable="true">${isMulti(e) ? (ds === e.date || parseYmd(ds).getDay() === 0 ? esc(e.title) : '&nbsp;') : `${e.start ? e.start + ' ' : ''}${esc(e.title)}`}</div>`),
       ...ts.map(t => `<div class="ev t ${t.done ? 'done' : ''}" style="--c:${listOf(t.listId).color}" data-act="edit" data-task="${t.id}" draggable="true">${t.repeat ? '🔁 ' : ''}${esc(t.title)}</div>`),
       ...state.tasks.filter(t => occurrences(t, ds, ds).length).map(t => `<div class="ev t ghost" style="--c:${listOf(t.listId).color}" data-act="edit" data-task="${t.id}">🔁 ${esc(t.title)}</div>`),
     ];
     cells += `<div class="day ${ds.slice(0, 7) !== m ? 'other' : ''} ${ds === td ? 'today' : ''} ${ds === sel ? 'sel' : ''}" data-act="day" data-day="${ds}">
       <span class="day-n">${d.getDate()}</span>${items.slice(0, 3).join('')}${items.length > 3 ? `<span class="more">+${items.length - 3}</span>` : ''}<button class="day-add" data-act="add-event" data-day="${ds}" aria-label="موعد جديد">＋</button></div>`;
   }
-  const evs = state.events.filter(e => e.date === sel).sort((a, b) => (a.start || '').localeCompare(b.start || ''));
-  const ts = state.tasks.filter(t => t.due === sel).sort((a, b) => a.done - b.done || byTask(a, b));
+    const ts = state.tasks.filter(t => t.due === sel).sort((a, b) => a.done - b.done || byTask(a, b));
   view.innerHTML = `<div class="cal-wrap">
     <section>${head(fmt(m + '-01', { month: 'long', year: 'numeric' }))}
       <div class="grid">${DOW_SHORT.map(d => `<div class="dow">${d}</div>`).join('')}${cells}</div>
@@ -332,7 +381,7 @@ function renderCalendar() {
       ${quickAdd({ due: sel, placeholder: 'مهمة لهذا اليوم…' }).replace(/<div class="hint">.*?<\/div>/, '')}
     </aside>
   </div>`;
-  const nowEl = $('.panel-tl .tl-now'); const tl = $('.panel-tl'); if (tl) tl.scrollTop = nowEl ? Math.max(0, nowEl.offsetTop - 100) : (8 - (+$('.panel-tl .tl')?.dataset.from || 7)) * 46;
+  scrollTimeline($('.panel-tl'));
 }
 
 /* week view: drag on empty time to create, drag a block to move it, drag its bottom edge to resize */
@@ -340,7 +389,7 @@ const HOUR = 52, SNAP = 15;
 function lanes(evs) {
   const out = new Map(); let group = [], end = -1;
   const flush = () => { const cols = []; for (const e of group) { let c = cols.findIndex(last => last <= e.s); if (c < 0) { c = cols.length; cols.push(0); } cols[c] = e.e; out.set(e.ev, { c, n: 0 }); } for (const e of group) out.get(e.ev).n = cols.length; group = []; };
-  for (const e of evs.map(ev => ({ ev, s: minutes(ev.start), e: Math.max(minutes(ev.start) + 20, minutes(ev.end || hhmm(minutes(ev.start) + 60))) })).sort((a, b) => a.s - b.s)) {
+  for (const e of evs.map(it => ({ ev: it, s: it.s, e: Math.max(it.s + 20, it.en) })).sort((a, b) => a.s - b.s)) {
     if (e.s >= end && group.length) flush();
     group.push(e); end = Math.max(end, e.e);
   }
@@ -351,29 +400,29 @@ function renderWeek(head) {
   const ws = weekStart(ui.calDay), td = todayStr();
   const days = Array.from({ length: 7 }, (_, i) => addDays(ws, i));
   const label = `${fmt(ws, { day: 'numeric', month: 'long' })} – ${fmt(days[6], { day: 'numeric', month: 'long', year: 'numeric' })}`;
-  const now = new Date(), nowM = now.getHours() * 60 + now.getMinutes();
   const cols = days.map(ds => {
-    const evs = state.events.filter(e => e.date === ds && e.start), ln = lanes(evs);
+    const { evs, tks } = dayItems(ds), ln = lanes(evs), now = nowOffset(ds);
     return `<div class="wk-col ${ds === td ? 'today' : ''}" data-day="${ds}">
-      ${evs.map(e => { const s = minutes(e.start), en = Math.max(s + 20, minutes(e.end || hhmm(s + 60))), L = ln.get(e);
-        return `<div class="wk-ev" data-ev="${e.id}" style="--c:${e.color};top:${s / 60 * HOUR}px;height:${(en - s) / 60 * HOUR - 2}px;right:calc(${L.c / L.n * 100}% + 2px);width:calc(${100 / L.n}% - 4px)"><b>${esc(e.title)}</b><small>${e.start}${e.end ? ' – ' + e.end : ''}</small><span class="wk-rs"></span></div>`; }).join('')}
-      ${state.tasks.filter(t => t.due === ds && t.time).map(t => `<div class="wk-task ${t.done ? 'done' : ''}" data-act="edit" data-task="${t.id}" style="top:${minutes(t.time) / 60 * HOUR}px">○ ${esc(t.title)}</div>`).join('')}
-      ${ds === td ? `<div class="tl-now" style="top:${nowM / 60 * HOUR}px"></div>` : ''}
+      ${evs.map(it => { const { e, s } = it, en = Math.max(s + 20, it.en), L = ln.get(it);
+        return `<div class="wk-ev" data-ev="${e.id}" data-off="${s}" data-dur="${evSpan(e)[1] - evSpan(e)[0]}" style="--c:${e.color};top:${s / 60 * HOUR}px;height:${(en - s) / 60 * HOUR - 2}px;right:calc(${L.c / L.n * 100}% + 2px);width:calc(${100 / L.n}% - 4px)"><b>${esc(e.title)}</b><small>${e.start}${e.end ? ' – ' + e.end : ''}</small><span class="wk-rs"></span></div>`; }).join('')}
+      ${tks.map(({ t, m }) => `<div class="wk-task ${t.done ? 'done' : ''}" data-act="edit" data-task="${t.id}" style="top:${m / 60 * HOUR}px">○ ${esc(t.title)}</div>`).join('')}
+      ${now !== null ? `<div class="tl-now" style="top:${now / 60 * HOUR}px"></div>` : ''}
     </div>`;
   }).join('');
   view.innerHTML = `<div class="week-wrap">${head(label)}
     <div class="week">
       <div class="wk-row wk-head"><div class="wk-gutter"></div>${days.map(ds => `<button class="wk-day ${ds === td ? 'today' : ''} ${ds === ui.calDay ? 'sel' : ''}" data-act="wk-pick" data-day="${ds}"><span>${DOW_SHORT[parseYmd(ds).getDay()]}</span><b>${parseYmd(ds).getDate()}</b></button>`).join('')}</div>
-      <div class="wk-row wk-all"><div class="wk-gutter">طوال اليوم</div>${days.map(ds => `<div class="wk-allcell" data-drop-day="${ds}">${state.events.filter(e => e.date === ds && !e.start).map(e => `<div class="ev" style="--c:${e.color}" data-act="event" data-ev="${e.id}">${esc(e.title)}</div>`).join('')}${state.tasks.filter(t => t.due === ds && !t.time).map(t => `<div class="ev t ${t.done ? 'done' : ''}" style="--c:${listOf(t.listId).color}" data-act="edit" data-task="${t.id}" draggable="true">${t.repeat ? '🔁 ' : ''}${esc(t.title)}</div>`).join('')}${state.tasks.filter(t => !t.time && occurrences(t, ds, ds).length).map(t => `<div class="ev t ghost" style="--c:${listOf(t.listId).color}" data-act="edit" data-task="${t.id}">🔁 ${esc(t.title)}</div>`).join('')}</div>`).join('')}</div>
+      <div class="wk-row wk-all"><div class="wk-gutter">طوال اليوم</div>${days.map(ds => `<div class="wk-allcell" data-drop-day="${ds}">${allDayOf(ds).map(e => `<div class="ev ${isMulti(e) ? 'multi' : ''}" style="--c:${e.color}" data-act="event" data-ev="${e.id}" title="${evTime(e, ds)}">${esc(e.title)}</div>`).join('')}${state.tasks.filter(t => t.due === ds && !t.time).map(t => `<div class="ev t ${t.done ? 'done' : ''}" style="--c:${listOf(t.listId).color}" data-act="edit" data-task="${t.id}" draggable="true">${t.repeat ? '🔁 ' : ''}${esc(t.title)}</div>`).join('')}${state.tasks.filter(t => !t.time && occurrences(t, ds, ds).length).map(t => `<div class="ev t ghost" style="--c:${listOf(t.listId).color}" data-act="edit" data-task="${t.id}">🔁 ${esc(t.title)}</div>`).join('')}</div>`).join('')}</div>
       <div class="wk-body"><div class="wk-inner" style="height:${24 * HOUR}px">
-        <div class="wk-hours">${Array.from({ length: 24 }, (_, h) => `<span style="top:${h * HOUR}px">${h ? h + ':00' : ''}</span>`).join('')}</div>
+        <div class="wk-hours">${Array.from({ length: 24 }, (_, h) => `<span style="top:${h * HOUR}px">${h ? hourLabel(h) : ''}</span>`).join('')}</div>
         <div class="wk-cols" style="--hh:${HOUR}px">${cols}</div>
       </div></div>
     </div>
     <div class="hint" style="margin-top:8px">اسحب على وقت فاضي عشان تسوي موعد · اسحب الموعد عشان تنقله · اسحب طرفه السفلي عشان تطوّله</div>
   </div>`;
   const body = $('.wk-body');
-  body.scrollTop = ui.wkScroll ?? Math.max(0, (Math.min(nowM / 60, 17) - 2) * HOUR);
+  const nowOff = nowOffset(schedDay());
+  body.scrollTop = ui.wkScroll ?? Math.max(0, (Math.min((nowOff ?? 4 * 60) / 60, 13) - 2) * HOUR);
   body.addEventListener('scroll', () => { ui.wkScroll = body.scrollTop; });
   setupWeekDrag($('.wk-cols'));
 }
@@ -389,7 +438,8 @@ function setupWeekDrag(colsEl) {
     if (evEl) {
       const ev = state.events.find(x => x.id === evEl.dataset.ev);
       if (ev.gcal) { eventDialog(ev.id); return; }
-      op = { kind: e.target.closest('.wk-rs') ? 'resize' : 'move', ev, el: evEl, x0: e.clientX, y0: e.clientY, s: minutes(ev.start), en: minutes(ev.end || hhmm(minutes(ev.start) + 60)), moved: false };
+      const s = +evEl.dataset.off;
+      op = { kind: e.target.closest('.wk-rs') ? 'resize' : 'move', ev, el: evEl, x0: e.clientX, y0: e.clientY, s, en: s + +evEl.dataset.dur, moved: false };
       evEl.classList.add('lift');
     } else {
       const m = minAt(col, e.clientY);
@@ -423,12 +473,14 @@ function setupWeekDrag(colsEl) {
     if (o.kind === 'new') {
       const a = Math.min(o.m0, o.m1), b = Math.max(o.m0, o.m1);
       o.ghost.remove();
-      eventDialog(null, o.col.dataset.day, hhmm(a), hhmm(Math.min(b, 23 * 60 + 59)));
+      const from = atOffset(o.col.dataset.day, a), to = atOffset(o.col.dataset.day, Math.min(b, 1439));
+      eventDialog(null, from.date, from.time, to.time);
       return;
     }
     o.el.classList.remove('lift');
     if (!o.moved) return eventDialog(o.ev.id);
-    Object.assign(o.ev, { start: hhmm(o.ns), end: hhmm(Math.min(o.ne, 23 * 60 + 59)), ...(o.day ? { date: o.day } : {}) });
+    const day = o.day || o.el.parentElement.dataset.day, from = atOffset(day, o.ns), to = atOffset(day, Math.min(o.ne, 1439));
+    Object.assign(o.ev, { date: from.date, start: from.time, end: to.time });
     save(); render(); toast(`${o.ev.title}: ${o.ev.start} – ${o.ev.end}`);
   });
 }
@@ -444,7 +496,7 @@ document.addEventListener('drop', e => {
   const cell = e.target.closest?.('.day[data-day],[data-drop-day]'); if (!cell) return;
   e.preventDefault();
   const ev = state.events.find(x => x.id === id); if (!ev) return;
-  ev.date = cell.dataset.day || cell.dataset.dropDay; save(); render(); toast(`انتقل «${ev.title}» إلى ${fmt(ev.date, { weekday: 'long', day: 'numeric', month: 'long' })}`);
+  moveEvent(ev, cell.dataset.day || cell.dataset.dropDay); save(); render(); toast(`انتقل «${ev.title}» إلى ${fmt(ev.date, { weekday: 'long', day: 'numeric', month: 'long' })}`);
 });
 document.addEventListener('dblclick', e => {
   const cell = e.target.closest('.day[data-day]'); if (!cell || e.target.closest('.ev')) return;
@@ -463,6 +515,7 @@ Object.assign(A, {
   'sub-toggle': a => { const t = state.tasks.find(x => x.id === a.closest('[data-task]').dataset.task), s = t.subs.find(x => x.id === a.closest('[data-sub]').dataset.sub); s.done = !s.done; save(); render(); },
   'sub-del': a => { const t = state.tasks.find(x => x.id === a.closest('[data-task]').dataset.task); t.subs = t.subs.filter(x => x.id !== a.closest('[data-sub]').dataset.sub); save(); render(); },
   'go-filter': a => go('tasks', { taskFilter: a.dataset.f }),
+  'day-off': a => { ui.dayOff = +a.dataset.n; render(); },
   'cal-view': a => { ui.calView = a.dataset.v; render(); },
   'cal-move': a => {
     const n = +a.dataset.n;
@@ -471,7 +524,7 @@ Object.assign(A, {
     render();
   },
   'wk-pick': a => { ui.calDay = a.dataset.day; render(); },
-  'tl-slot': a => { const tl = a.closest('.tl'); eventDialog(null, tl.dataset.day, `${pad(a.dataset.h)}:00`, `${pad(+a.dataset.h + 1)}:00`); },
+  'tl-slot': a => { const ds = a.closest('.tl').dataset.day, h = +a.dataset.h, from = atOffset(ds, h * 60), to = atOffset(ds, h * 60 + 60); eventDialog(null, from.date, from.time, to.time); },
 });
 document.addEventListener('submit', e => {
   const f = e.target;

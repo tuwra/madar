@@ -51,6 +51,8 @@ function sanitize(html) {
       if (tag === 'a') {
         const href = n.getAttribute('href') || '';
         if (/^(https?:|mailto:)/i.test(href)) el.setAttribute('href', href);
+        // a [[link]] to another note
+        if (/^[a-z0-9]{4,24}$/.test(n.dataset.page || '')) { el.dataset.page = n.dataset.page; el.className = 'wl'; }
       }
       if (tag === 'mark' && MARKS.includes(n.dataset.c)) el.dataset.c = n.dataset.c;
       if (tag !== 'br') walk(n, el);
@@ -59,7 +61,7 @@ function sanitize(html) {
   };
   const out = document.createElement('div');
   walk(tpl.content, out);
-  return out.innerHTML.replace(/<br>$/, '');
+  return out.innerHTML.replace(/<br>$/, '').replace(/\u200B/g, '');
 }
 const plain = html => { const d = document.createElement('div'); d.innerHTML = html || ''; return d.textContent; };
 const textOf = b => isText(b) ? plain(b.html) : b.type === 'code' ? b.text : b.type === 'table' ? b.rows.flat().join(' ') : (b.caption || b.name || b.title || '');
@@ -77,7 +79,14 @@ const blk = (type = 'p', html = '') => {
   return b;
 };
 const blankPage = (parentId = null) => ({ id: uid(), title: '', icon: '📄', cover: null, parentId, updated: Date.now(), blocks: [blk('p')] });
-function touchPage() { if (curPage) { curPage.updated = Date.now(); save(); } }
+function touchPage() {
+  if (!curPage) return;
+  curPage.updated = Date.now(); save();
+  // once the page has words, the template chips step aside and the word count keeps up
+  const words = curPage.blocks.map(textOf).join(' ').split(/\s+/).filter(Boolean).length;
+  const meta = document.querySelector('.doc-meta'); if (meta) meta.textContent = `${words} كلمة · الحين`;
+  if (words || curPage.title) document.querySelector('.tpl-inline')?.remove();
+}
 const childrenOf = id => state.pages.filter(p => (p.parentId || null) === id);
 function ancestors(p) { const out = []; let c = p; while (c?.parentId) { c = state.pages.find(x => x.id === c.parentId); if (c) out.unshift(c); } return out; }
 
@@ -102,9 +111,9 @@ function notesSide() {
       <input type="search" id="page-search" placeholder="ابحث في الملاحظات…" value="${esc(ui.pageSearch)}">
       <button class="side-item ${ui.pageId === 'home' ? 'active' : ''}" data-act="notes-home"><span>🏠</span>الرئيسية</button>
       ${favs.length ? `<div class="side-label">المفضلة</div>${favs.map(p => `<button class="side-item ${p.id === ui.pageId ? 'active' : ''}" data-act="open-page" data-page="${p.id}"><span>${p.icon}</span><span class="page-item-title">${esc(p.title || 'بدون عنوان')}</span></button>`).join('')}` : ''}
-      <div class="side-label">الصفحات</div>
+      <button class="side-item ${ui.pageId === 'graph' ? 'active' : ''}" data-act="notes-graph"><span>🕸️</span>خريطة الملاحظات</button>
+      <div class="side-label vault-head" data-drop-root>الملاحظات<span class="grow"></span><button class="vh-btn" data-act="new-page" title="ملاحظة جديدة" aria-label="ملاحظة جديدة">＋</button><button class="vh-btn" data-act="new-folder" title="مجلد جديد" aria-label="مجلد جديد">${FOLDER_ICON}</button></div>
       <div class="page-list"></div>
-      <button class="side-item" data-act="new-page" style="color:var(--muted)">＋ صفحة جديدة</button>
     </aside>`;
 }
 const pageCard = p => `<button class="pcard" data-act="open-page" data-page="${p.id}">
@@ -116,7 +125,7 @@ const pageCard = p => `<button class="pcard" data-act="open-page" data-page="${p
   </button>`;
 function renderNotesHome() {
   ui.expanded ||= {};
-  const recent = [...state.pages].sort((a, b) => b.updated - a.updated).slice(0, 12), favs = state.pages.filter(p => p.fav);
+  const recent = state.pages.filter(isNote).sort((a, b) => b.updated - a.updated).slice(0, 12), favs = state.pages.filter(p => p.fav && isNote(p));
   for (const p of state.pages) if (p.cover?.img) blobUrl(p.cover.img);
   view.innerHTML = `<div class="split notes-split">${notesSide()}
     <section class="notes-home">
@@ -132,15 +141,18 @@ function renderNotesHome() {
 }
 function renderNotes() {
   if (ui.pageId === 'home') return renderNotesHome();
+  if (ui.pageId === 'graph') return renderGraph();
   if (!state.pages.length) state.pages.push(blankPage());
-  curPage = state.pages.find(p => p.id === ui.pageId) || [...state.pages].sort((a, b) => b.updated - a.updated)[0];
+  curPage = state.pages.find(p => p.id === ui.pageId) || [...state.pages].filter(p => p.kind !== 'folder').sort((a, b) => b.updated - a.updated)[0] || state.pages[0];
   ui.pageId = curPage.id;
+  if (curPage.kind === 'folder') return renderFolder();
   ui.expanded ||= {};
   for (const a of ancestors(curPage)) ui.expanded[a.id] = true;
   const crumbs = ancestors(curPage);
   const words = curPage.blocks.map(textOf).join(' ').split(/\s+/).filter(Boolean).length;
   const isEmpty = !curPage.title && curPage.blocks.length <= 1 && !curPage.blocks.some(textOf);
-  view.innerHTML = `<div class="split notes-split">
+  const side = !ui.hideDocSide;
+  view.innerHTML = `<div class="split notes-split ${side ? 'has-side' : ''}">
     ${notesSide()}
     <section class="doc-wrap">
       ${curPage.cover ? `<div class="cover" style="${coverStyle(curPage.cover)}"><div class="cover-tools"><button class="btn small" data-act="cover">تغيير الغلاف</button><button class="btn small" data-act="cover-remove">إزالة</button></div></div>` : ''}
@@ -150,6 +162,7 @@ function renderNotes() {
           <span class="grow"></span>
           <span class="doc-meta">${words} كلمة · ${relTime(curPage.updated)}</span>
           <button class="btn small ghost fav-btn ${curPage.fav ? 'on' : ''}" data-act="page-fav" title="المفضلة">${curPage.fav ? '★' : '☆'}</button>
+          <button class="btn small ghost ${side ? 'on' : ''}" data-act="doc-side" title="الروابط والعناوين">🔗 ${backlinksOf(curPage).length}</button>
           ${curPage.cover ? '' : '<button class="btn small ghost" data-act="cover">🖼️ غلاف</button>'}
           <button class="btn small ghost danger" data-act="del-page">حذف الصفحة</button>
         </div>
@@ -158,9 +171,10 @@ function renderNotes() {
         ${isEmpty ? `<div class="tpl-inline"><span class="hint">ابدأ بقالب:</span>${Object.entries(NOTE_TEMPLATES).map(([k, [icon, name]]) => `<button class="chip-btn" data-act="apply-tpl" data-t="${k}">${icon} ${name}</button>`).join('')}</div>` : ''}
         <div class="blocks"></div>
         <div class="doc-end" data-act="doc-end"></div>
-        <div class="doc-hint">اكتب <code>/</code> لكل الأوامر · <code># </code> عنوان · <code>- </code> قائمة · <code>1. </code> مرقمة · <code>[] </code> مهمة · <code>&gt; </code> اقتباس · <code>\`\`\`</code> كود · <code>---</code> فاصل · حدد نص عشان تنسّقه</div>
+        <div class="doc-hint">اكتب <code>/</code> لكل الأوامر · <code>[[</code> رابط لملاحظة · <code># </code> عنوان · <code>- </code> قائمة · <code>1. </code> مرقمة · <code>[] </code> مهمة · <code>&gt; </code> اقتباس · <code>**عريض**</code> · <code>*مائل*</code> · <code>\`كود\`</code> · <code>==تظليل==</code> · <code>\`\`\`</code> كود · <code>---</code> فاصل</div>
       </div>
     </section>
+    ${side ? docSide(curPage) : ''}
   </div>`;
   renderPageList();
   renderBlocks();
@@ -186,7 +200,7 @@ function renderNotes() {
     if (e.target.matches('.blk-text') && holdSymbols(e.target)) { const b = blockOf(e.target); if (b) { b.html = sanitize(e.target.innerHTML); touchPage(); } }
   });
   setupDrag(blocks);
-  cleanup = () => { closeSlash(); hideFmt(); };
+  cleanup = () => { closeSlash(); closeLink(); hideFmt(); };
   if (!curPage.title && !curPage.blocks.some(textOf)) title.focus();
 }
 const coverStyle = c => c.img ? `background-image:url('${esc(blobUrls.get(c.img) || '')}')` : `background:${c.bg}`;
@@ -199,15 +213,17 @@ function renderPageList() {
     box.innerHTML = hits.map(p => pageItem(p, 0, false)).join('') || '<div class="hint" style="padding:8px">ما فيه نتائج</div>';
     return;
   }
-  const tree = (parent, depth) => childrenOf(parent).sort((a, b) => (a.order ?? a.updated) - (b.order ?? b.updated))
+  // folders first, like a file explorer
+  const tree = (parent, depth) => childrenOf(parent).sort((a, b) => ((b.kind === 'folder') - (a.kind === 'folder')) || (a.order ?? a.updated) - (b.order ?? b.updated))
     .map(p => pageItem(p, depth, childrenOf(p.id).length > 0) + (ui.expanded[p.id] ? tree(p.id, depth + 1) : '')).join('');
   box.innerHTML = tree(null, 0);
 }
 function pageItem(p, depth, hasKids) {
-  return `<div class="page-row ${p.id === ui.pageId ? 'active' : ''}" style="--d:${depth}">
-    <button class="pr-tog" data-act="page-expand" data-page="${p.id}" ${hasKids ? '' : 'style="visibility:hidden"'}>${ui.expanded[p.id] ? '▾' : '◂'}</button>
-    <button class="side-item" data-act="open-page" data-page="${p.id}"><span>${p.icon}</span><span class="page-item-title">${esc(p.title || 'بدون عنوان')}</span></button>
-    <button class="pr-add" data-act="new-subpage" data-page="${p.id}" title="صفحة فرعية">＋</button>
+  const folder = p.kind === 'folder';
+  return `<div class="page-row ${p.id === ui.pageId ? 'active' : ''} ${folder ? 'folder' : ''}" style="--d:${depth}" draggable="true" data-row="${p.id}">
+    <button class="pr-tog" data-act="page-expand" data-page="${p.id}" ${hasKids || folder ? '' : 'style="visibility:hidden"'}>${ui.expanded[p.id] ? '▾' : '◂'}</button>
+    <button class="side-item" data-act="${folder ? 'folder-click' : 'open-page'}" data-page="${p.id}"><span>${folder ? FOLDER_ICON : p.icon}</span><span class="page-item-title">${esc(p.title || (folder ? 'مجلد بدون اسم' : 'بدون عنوان'))}</span></button>
+    <button class="pr-add" data-act="new-subpage" data-page="${p.id}" title="${folder ? 'ملاحظة داخل المجلد' : 'صفحة فرعية'}">＋</button>
   </div>`;
 }
 
@@ -253,6 +269,7 @@ function renderBlocks() {
   box.innerHTML = curPage.blocks.map(b => { n = b.type === 'num' ? n + 1 : 0; return blockHtml(b, n); }).join('');
   hydrate(box);
   applyDirs();
+  refreshLinkNames(box);
 }
 // like Notion, each block follows the language it starts with, bullet and checkbox included;
 // an empty block follows the one above it
@@ -334,6 +351,7 @@ function onBlockInput(e) {
   if (t.matches('.blk-text')) {
     const txt = t.textContent;
     if (!txt) t.innerHTML = '';
+    if (!e.isComposing && e.inputType === 'insertText') liveMarks(t);
     b.html = sanitize(t.innerHTML);
     applyDirs();
     if (txt === '---' || txt === '***') { convertBlock(b, 'divider'); return; }
@@ -346,6 +364,7 @@ function onBlockInput(e) {
       convertBlock(b, hit[1]); return;
     }
     checkSlash(t, b);
+    checkLink(t, b);
   } else if (t.dataset.field === 'body') b.body = t.textContent;
   else if (t.dataset.field === 'caption') b.caption = t.textContent;
   else if (t.dataset.field === 'code') { b.text = t.textContent; highlightCode(t, true); }
@@ -371,6 +390,7 @@ function insertAfter(b, nb) { curPage.blocks.splice(curPage.blocks.indexOf(b) + 
 
 function onBlockKey(e) {
   if (slash.open && slashKey(e)) return;
+  if (linkPick.open && linkKey(e)) return;
   const t = e.target, b = blockOf(t); if (!b) return;
   const bs = curPage.blocks, i = bs.indexOf(b);
   if (t.dataset.field === 'code') {
@@ -628,7 +648,7 @@ function mathHtml(src) {
 /* ---------- formatting toolbar on text selection ---------- */
 let fmtBar = null, fmtRange = null;
 document.addEventListener('selectionchange', () => {
-  if (ui.view !== 'notes') return;
+  if (ui.view !== 'notes') return hideFmt();
   const s = getSelection();
   const host = s.rangeCount && s.anchorNode && (s.anchorNode.nodeType === 1 ? s.anchorNode : s.anchorNode.parentElement)?.closest('.blk-text');
   if (!host || s.isCollapsed || slash.open) return hideFmt();
@@ -659,18 +679,46 @@ function wrapSelection(tag, attrs = {}) {
   r.insertNode(el);
   s.removeAllRanges(); const nr = document.createRange(); nr.selectNodeContents(el); s.addRange(nr);
 }
+// colour (or clear) the selection: recolours an existing highlight instead of nesting a new one inside it,
+// and clearing only removes highlights, never bold or links
+function setMark(c) {
+  const s = getSelection(); if (!s.rangeCount || s.isCollapsed) return;
+  const r = s.getRangeAt(0), anc = r.commonAncestorContainer;
+  const outer = (anc.nodeType === 1 ? anc : anc.parentElement).closest('mark');
+  let last;
+  if (outer) {
+    if (c) outer.dataset.c = c; else outer.replaceWith(...outer.childNodes);
+    last = c ? outer : null;
+  } else {
+    const frag = r.extractContents();
+    frag.querySelectorAll('mark').forEach(m => m.replaceWith(...m.childNodes));
+    if (c) { last = document.createElement('mark'); last.dataset.c = c; last.appendChild(frag); r.insertNode(last); }
+    else { const tail = frag.lastChild; r.insertNode(frag); last = tail; }
+  }
+  // done: drop the selection after the change, so the bar goes away
+  const end = document.createRange();
+  if (last?.isConnected) end.setStartAfter(last); else end.setStart(r.endContainer, r.endOffset);
+  end.collapse(true); s.removeAllRanges(); s.addRange(end);
+}
 function applyFmt(f, c) {
   const s = getSelection();
   if (fmtRange && !s.rangeCount) s.addRange(fmtRange);
   const host = (s.anchorNode?.nodeType === 1 ? s.anchorNode : s.anchorNode?.parentElement)?.closest('.blk-text');
   if (!host) return;
-  if (f === 'link') return fmtLink();
-  if (f === 'code') wrapSelection('code');
-  else if (f === 'mark') wrapSelection('mark', { c });
-  else if (f === 'unmark') { const t = s.toString(); document.execCommand('insertText', false, t); }
+  if (f === 'link') { hideFmt(); return fmtLink(); }
+  if (f === 'code') { wrapSelection('code'); const sel = getSelection(); sel.collapseToEnd(); }
+  else if (f === 'mark') setMark(c);
+  else if (f === 'unmark') setMark(null);
   else document.execCommand(f);
+  if (getSelection().isCollapsed) hideFmt();
+  host.normalize();
   const b = blockOf(host); b.html = sanitize(host.innerHTML); touchPage();
 }
+// the bar never outstays its selection: a click elsewhere, a scroll or Esc puts it away
+document.addEventListener('mousedown', e => { if (fmtBar && !fmtBar.hidden && !e.target.closest('.fmt')) hideFmt(); }, true);
+document.addEventListener('scroll', () => hideFmt(), true);
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && fmtBar && !fmtBar.hidden) { hideFmt(); getSelection().collapseToEnd(); } });
+window.addEventListener('blur', () => hideFmt());
 function fmtLink() {
   const s = getSelection(); if (!s.rangeCount || s.isCollapsed) return toast('حدد النص اللي تبي تحطه رابط');
   const range = s.getRangeAt(0).cloneRange();

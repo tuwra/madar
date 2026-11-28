@@ -51,7 +51,7 @@ function finishClock() {
   }
   resetClock(); chime(); notify(title);
   toast(`⏰ ${title}`, 6000);
-  if (ui.view === 'focus') { render(); $('#fstage').classList.add('finish'); burst($('#f-clock')); } else paintFocus();
+  if (ui.view === 'focus') { render(); $('#fstage').classList.add('finish'); burst($('#f-dial')); } else paintFocus();
 }
 function chime() {
   try {
@@ -90,28 +90,29 @@ function renderFocus() {
   const locked = timerActive();
   const editable = timer.mode !== 'stop' && (locked || timer.mode === 'custom');
   view.innerHTML = `<div class="wrap wide focus-page">
-    <section class="fstage" id="fstage" data-theme="${timer.theme}" data-face="${timer.face}">
-      <div class="fs-bg"><i></i><i></i><i></i><div class="fs-liquid" id="f-liquid"><svg viewBox="0 0 1200 40" preserveAspectRatio="none"><path d="M0 20C150 0 150 0 300 20S450 40 600 20 750 0 900 20 1050 40 1200 20V40H0Z"/></svg></div></div><div class="fs-wave"></div>
+    <section class="fstage" id="fstage">
       <div class="fs-top">
-        <div class="fs-modes">${[['pomo', 'بومودورو'], ['custom', 'مؤقت'], ['stop', 'ساعة إيقاف']].map(([k, n]) => `<button class="${timer.mode === k ? 'on' : ''}" data-act="focus-mode" data-m="${k}" ${locked ? 'disabled' : ''}>${n}</button>`).join('')}</div>
+        <div class="seg-tabs fs-modes">${[['pomo', 'بومودورو'], ['custom', 'مؤقت'], ['stop', 'ساعة إيقاف']].map(([k, n]) => `<button class="${timer.mode === k ? 'on' : ''}" data-act="focus-mode" data-m="${k}" ${locked ? 'disabled' : ''}>${n}</button>`).join('')}</div>
         <div class="fs-tools">
-          <div class="fs-themes">${FTHEMES.map(([k, n]) => `<button class="fs-sw sw-${k} ${timer.theme === k ? 'on' : ''}" data-act="focus-theme" data-t="${k}" title="${n}" aria-label="${n}"></button>`).join('')}</div>
           <input class="fs-vol" id="f-vol" type="range" min="0" max="1" step="0.01" value="${timer.vol}" dir="ltr" aria-label="مستوى الصوت" title="مستوى الصوت" hidden>
           <button class="fs-ic" id="f-sound" data-act="focus-sound" title="صوت هادي للمذاكرة" aria-label="صوت هادي للمذاكرة">${FICON.sound}</button>
           <button class="fs-ic" id="f-full" data-act="focus-full" title="ملء الشاشة (F)" aria-label="ملء الشاشة">${FICON.full}</button>
         </div>
       </div>
       <div class="fs-center">
-        <div class="fs-phase" id="f-phase"></div>
-        <button class="fs-clock" id="f-clock" data-act="focus-toggle" dir="ltr" aria-label="ابدأ أو أوقف"></button>
-        <div class="fs-track" dir="ltr"><i id="f-prog"></i></div>
-        <div class="fs-sub"><span id="f-sub"></span><span id="f-end" dir="ltr"></span></div>
+        <button class="fs-dial" id="f-dial" data-act="focus-toggle" aria-label="ابدأ أو أوقف">
+          <svg viewBox="0 0 300 300" aria-hidden="true"><circle class="trk" cx="150" cy="150" r="136"/><circle class="arc" id="f-arc" cx="150" cy="150" r="136" pathLength="1000"/></svg>
+          <span class="fs-read">
+            <span class="fs-phase" id="f-phase"></span>
+            <span class="fs-time" id="f-clock" dir="ltr"></span>
+            <span class="fs-sub"><span id="f-sub"></span><span id="f-end" dir="ltr"></span></span>
+          </span>
+        </button>
       </div>
       <div class="fs-bottom">
-        <div class="fs-faces">${FFACES.map(([k, n]) => `<button class="${timer.face === k ? 'on' : ''}" data-act="focus-face" data-f="${k}">${n}</button>`).join('')}</div>
         <div class="f-btns" id="f-btns"></div>
         ${editable ? '<div class="fs-adjust"><button data-act="focus-add" data-m="-5">−٥ د</button><button data-act="focus-add" data-m="5">+٥ د</button></div>' : ''}
-        ${timer.mode === 'custom' && !locked ? `<div class="f-presets">${[15, 30, 45, 60, 120, 240].map(m => `<button class="chip-btn ${timer.customMins === m ? 'on' : ''}" data-act="focus-mins" data-m="${m}">${fmtMins(m)}</button>`).join('')}
+        ${timer.mode === 'custom' && !locked ? `<div class="f-presets">${[15, 30, 45, 60, 90, 120].map(m => `<button class="chip-btn ${timer.customMins === m ? 'on' : ''}" data-act="focus-mins" data-m="${m}">${fmtMins(m)}</button>`).join('')}
           <label class="f-custom"><input type="number" id="f-h" min="0" max="23" value="${Math.floor(timer.customMins / 60)}"><span>ساعة</span><input type="number" id="f-m" min="0" max="59" value="${timer.customMins % 60}"><span>دقيقة</span></label></div>` : ''}
         <label class="f-task"><span>المهمة</span><select id="f-task"><option value="">${open.length ? 'بدون مهمة' : 'خلصت مهام اليوم 🎉'}</option>${groups.map(([n, ts]) => `<optgroup label="${n}">${ts.map(t => `<option value="${t.id}" ${t.id === timer.taskId ? 'selected' : ''}>${esc(t.title)}</option>`).join('')}</optgroup>`).join('')}</select></label>
       </div>
@@ -125,27 +126,24 @@ function renderFocus() {
     </div></div>`;
   paintFocus();
 }
-// each digit is its own element, so only the one that changed moves
-function paintDigits(el, text) {
-  el.classList.toggle('long', text.length > 5);
-  if (el.dataset.t === text) return;
-  const build = FACE_DIGIT[timer.face] || FACE_DIGIT.digital;
-  if (el.children.length !== text.length || [...text].some((ch, i) => (ch === ':') !== el.children[i].classList.contains('sep'))) {
-    el.innerHTML = [...text].map(ch => build.make(ch)).join('');
-  } else [...text].forEach((ch, i) => { const d = el.children[i]; if (d.dataset.c !== ch) build.set(d, ch); });
-  el.dataset.t = text;
+// what the menu bar shows: the main process puts the clock next to the icon
+function focusStatus() {
+  if (!desktop?.focusTick) return null; // only Madar's own menu bar icon shows the timer
+  const active = timerActive(), task = state?.tasks?.find(t => t.id === timer.taskId);
+  return {
+    active, running: timer.running, mode: timer.mode, rest: !isWork(),
+    phase: timer.mode === 'pomo' ? PHASES[timer.phase] : timer.mode === 'stop' ? 'ساعة إيقاف' : 'مؤقت',
+    task: task?.title || '', endAt: timer.endAt, left: timerLeft(), worked: workedNow(), dur: timer.dur, at: Date.now(),
+    clock: timer.mode === 'stop' ? fmtClock(workedNow()) : fmtClock(timerLeft()),
+  };
 }
-function paintFace(text, sweep) {
-  const el = $('#f-clock'), round = timer.face === 'ring' || timer.face === 'dial';
-  if (el.dataset.face !== timer.face) {
-    el.dataset.face = timer.face; delete el.dataset.t;
-    el.innerHTML = timer.face === 'ring' ? '<svg class="fc-ring" viewBox="0 0 260 260"><circle class="bg" cx="130" cy="130" r="122"/><circle class="on" cx="130" cy="130" r="122" pathLength="1000"/></svg><span class="fc-digits"></span>'
-      : timer.face === 'dial' ? '<span class="fc-pie"></span><span class="fc-hub"></span><span class="fc-digits"></span>' : '';
-  }
-  paintDigits(round ? el.querySelector('.fc-digits') : el, text);
-  $('#fstage').style.setProperty('--sweep', sweep);
-  el.querySelector('.fc-ring .on')?.setAttribute('stroke-dasharray', `${sweep * 1000} 1000`);
-  $('#f-liquid').style.height = `${sweep * 100}%`;
+let lastTick = '';
+function tickMenuBar() {
+  const s = focusStatus(); if (!s) return;
+  const key = s.active ? `${s.running}|${s.clock}` : 'off';
+  if (key === lastTick) return;
+  lastTick = key;
+  desktop.focusTick({ active: s.active, running: s.running, rest: s.rest, clock: s.clock, task: s.task });
 }
 let pill = null;
 function paintFocus() {
@@ -153,24 +151,25 @@ function paintFocus() {
   const task = state?.tasks?.find(t => t.id === timer.taskId);
   const stage = $('#fstage');
   if (stage && ui.view === 'focus') {
-    const pct = timer.mode === 'stop' ? 1 : (timer.dur ? Math.max(0, left / timer.dur) : 1);
+    const pct = timer.mode === 'stop' ? (workedNow() / 3600000) % 1 : (timer.dur ? Math.max(0, left / timer.dur) : 1);
     stage.classList.toggle('rest', !isWork()); stage.classList.toggle('going', timer.running); stage.classList.toggle('paused', active && !timer.running);
-    $('#f-prog').style.transform = `scaleX(${pct})`;
     if (inFs() && !document.body.classList.contains('f-idle')) stage.style.setProperty('--bot', `${$('.fs-bottom').offsetHeight + $('.fs-foot').offsetHeight + 34}px`);
-    paintFace(clock, timer.mode === 'stop' ? (workedNow() / 60000) % 1 : pct);
-    $('#f-phase').textContent = timer.mode === 'pomo' ? `${PHASES[timer.phase]} · الجولة ${timer.round} من ${pomo().every}` : timer.mode === 'stop' ? 'ساعة إيقاف' : 'مؤقت';
-    $('#f-sub').textContent = task ? task.title : '';
-    $('#f-end').textContent = timer.running && timer.mode !== 'stop' ? `← ${dayTime(timer.endAt)}` : '';
+    const clockEl = $('#f-clock');
+    if (clockEl.textContent !== clock) { clockEl.textContent = clock; clockEl.classList.toggle('long', clock.length > 5); }
+    $('#f-arc').setAttribute('stroke-dasharray', `${pct * 1000} 1000`);
+    $('#f-phase').textContent = timer.mode === 'pomo' ? `${PHASES[timer.phase]} · ${timer.round} من ${pomo().every}` : timer.mode === 'stop' ? 'ساعة إيقاف' : 'مؤقت';
+    $('#f-sub').textContent = task ? task.title : (active ? '' : 'اضغط الدائرة عشان تبدأ');
+    $('#f-end').textContent = timer.running && timer.mode !== 'stop' ? `يخلص ${dayTime(timer.endAt)}` : '';
     $('#f-now').textContent = dayTime(Date.now());
     $('#f-sound').classList.toggle('on', !!noise); $('#f-vol').hidden = !noise;
     $('#f-full').innerHTML = document.body.classList.contains('focus-fs') ? FICON.exit : FICON.full;
     const btns = $('#f-btns'), key = `${timer.running}|${active}|${!!task}`;
     if (btns.dataset.key !== key) {
       btns.dataset.key = key;
-      btns.innerHTML = `<button class="btn primary f-go" data-act="${timer.running ? 'focus-pause' : 'focus-start'}">${timer.running ? 'إيقاف مؤقت' : active ? 'كمّل' : 'ابدأ'}</button>
-        ${active ? '<button class="btn" data-act="focus-stop">إنهاء وحفظ</button>' : ''}
-        ${task && active ? '<button class="btn ghost" data-act="focus-done">خلصت المهمة ✓</button>' : ''}
-        ${timer.mode === 'pomo' && !timer.running ? '<button class="btn ghost" data-act="focus-skip">تخطّي</button>' : ''}`;
+      btns.innerHTML = `${active ? '<button class="f-round ghost" data-act="focus-stop" title="إنهاء وحفظ" aria-label="إنهاء وحفظ">' + FICON.stop + '</button>' : ''}
+        <button class="f-round main" data-act="${timer.running ? 'focus-pause' : 'focus-start'}" title="${timer.running ? 'إيقاف مؤقت' : active ? 'كمّل' : 'ابدأ'}" aria-label="${timer.running ? 'إيقاف مؤقت' : 'ابدأ'}">${timer.running ? FICON.pause : FICON.play}</button>
+        ${timer.mode === 'pomo' && !timer.running ? '<button class="f-round ghost" data-act="focus-skip" title="تخطّي للمرحلة الجاية" aria-label="تخطّي">' + FICON.skip + '</button>' : ''}
+        ${task && active ? '<button class="btn ghost f-done" data-act="focus-done">خلصت المهمة ✓</button>' : ''}`;
     }
   }
   pill ||= Object.assign(document.body.appendChild(document.createElement('button')), { id: 'focus-pill' });
@@ -178,36 +177,15 @@ function paintFocus() {
   pill.hidden = !active || ui.view === 'focus';
   if (!pill.hidden) { pill.classList.toggle('paused', !timer.running); pill.innerHTML = `<i></i><b dir="ltr">${clock}</b>${task ? `<span>${esc(task.title)}</span>` : ''}`; }
 }
-const FFACES = [['digital', 'رقمي'], ['flip', 'قلّاب'], ['ring', 'دائرة'], ['dial', 'قرص'], ['led', 'ليد'], ['wave', 'موج']];
-const LED_SEGS = { a: '12,2 48,2 42,9 18,9', b: '51,4 58,10 58,44 53,49 46,44 46,10', c: '53,51 58,56 58,90 51,96 46,90 46,56', d: '18,91 42,91 48,98 12,98', e: '7,51 2,56 2,90 9,96 14,90 14,56', f: '9,4 2,10 2,44 7,49 14,44 14,10', g: '10,50 16,46 44,46 50,50 44,54 16,54' };
-const LED_ON = ['abcdef', 'bc', 'abged', 'abgcd', 'fgbc', 'afgcd', 'afgedc', 'abc', 'abcdefg', 'abcdfg'];
-const sepHtml = (inner = ':') => `<span class="sep" data-c=":">${inner}</span>`;
-const FACE_DIGIT = {
-  digital: {
-    make: ch => ch === ':' ? sepHtml() : `<span data-c="${ch}">${ch}</span>`,
-    set(d, ch) { d.dataset.c = ch; d.textContent = ch; d.classList.remove('roll'); void d.offsetWidth; d.classList.add('roll'); },
-  },
-  // a card has the new top and the old bottom showing, with two flaps turning between them
-  flip: {
-    make: ch => ch === ':' ? sepHtml('<i></i><i></i>') : `<span class="fl" data-c="${ch}"><span class="h top"><b>${ch}</b></span><span class="h bot"><b>${ch}</b></span><span class="h top ft"><b>${ch}</b></span><span class="h bot fb"><b>${ch}</b></span></span>`,
-    set(d, ch) {
-      const old = d.dataset.c, [top, bot, ft, fb] = d.querySelectorAll('b');
-      d.dataset.c = ch; top.textContent = ch; bot.textContent = old; ft.textContent = old; fb.textContent = ch;
-      d.classList.remove('go'); void d.offsetWidth; d.classList.add('go');
-    },
-  },
-  led: {
-    make: ch => ch === ':' ? sepHtml('<svg viewBox="0 0 20 100"><circle cx="10" cy="32" r="6"/><circle cx="10" cy="68" r="6"/></svg>')
-      : `<svg class="led" data-c="${ch}" viewBox="0 0 60 100">${Object.entries(LED_SEGS).map(([k, pts]) => `<polygon points="${pts}" class="${LED_ON[+ch].includes(k) ? 'on' : ''}" data-s="${k}"/>`).join('')}</svg>`,
-    set(d, ch) { d.dataset.c = ch; d.querySelectorAll('polygon').forEach(g => g.classList.toggle('on', LED_ON[+ch].includes(g.dataset.s))); },
-  },
-};
-const FTHEMES = [['night', 'ليل'], ['sunset', 'غروب'], ['forest', 'غابة'], ['ocean', 'بحر'], ['black', 'أسود'], ['light', 'فاتح']];
 const fic = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
 const FICON = {
   full: fic('<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>'),
   exit: fic('<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>'),
   sound: fic('<path d="M3 10v4M7.5 6v12M12 3v18M16.5 7v10M21 10v4"/>'),
+  play: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.4-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/></svg>',
+  pause: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4.2" height="14" rx="1.4"/><rect x="13.8" y="5" width="4.2" height="14" rx="1.4"/></svg>',
+  stop: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>',
+  skip: fic('<path d="M5 5l10 7-10 7z"/><path d="M19 5v14"/>'),
 };
 const dayTime = ms => new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 
@@ -285,6 +263,7 @@ setInterval(() => {
   if (ui.view !== 'focus' && inFs()) exitFs();
   if (timer.running && timer.endAt && Date.now() >= timer.endAt) finishClock();
   else if (timer.running || ui.view === 'focus') paintFocus();
+  tickMenuBar();
 }, 500);
 document.addEventListener('change', e => {
   if (e.target.id === 'f-task') { timer.taskId = e.target.value || null; keepTimer(); paintFocus(); }
@@ -351,14 +330,18 @@ function reviewDialog() {
   });
 }
 
+// the menu bar window can start, pause and end the timer too
+Object.assign(window.trayApi, {
+  focusToggle() { if (timer.running) pauseClock(); else startClock(); return focusStatus(); },
+  focusStop() { stopClock(); return focusStatus(); },
+});
+
 Object.assign(A, {
   'focus-mode': a => { timer.mode = a.dataset.m; timer.phase = 'work'; resetClock(); render(); },
   'focus-mins': a => { timer.customMins = +a.dataset.m; resetClock(); render(); },
   'focus-start': () => startClock(),
   'focus-toggle': () => { if (timer.running) pauseClock(); else startClock(); wake(); },
   'focus-full': () => { if (inFs()) exitFs(); else enterFs(); },
-  'focus-theme': a => { timer.theme = a.dataset.t; keepTimer(); render(); },
-  'focus-face': a => { timer.face = a.dataset.f; keepTimer(); render(); },
   'focus-sound': () => toggleNoise(),
   'focus-add': a => addTime(+a.dataset.m),
   'focus-pause': () => pauseClock(),

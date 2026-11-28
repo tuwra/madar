@@ -21,6 +21,7 @@ contextBridge.exposeInMainWorld('madar', {
   fileExists: p => call('file:exists', p),
   ask: opts => call('ask', opts),
   changed: () => ipcRenderer.send('state:changed'),
+  focusTick: s => ipcRenderer.send('focus:tick', s),
   apple: process.platform === 'darwin' ? { sync: items => call('apple:sync', items), clear: () => call('apple:clear') } : null,
   oauth: { listen: () => call('oauth:listen'), wait: () => call('oauth:wait') },
   secret: { get: k => call('secret:get', k), set: (k, v) => call('secret:set', k, v) },
