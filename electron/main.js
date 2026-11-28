@@ -254,7 +254,7 @@ function createWindow() {
 /* ---------- menu bar ---------- */
 const TRAY_W = 360, TRAY_H = 540;
 async function askMain(code) {
-  if (!mainWin) createWindow();
+  if (!mainWin || mainWin.isDestroyed()) { if (quitting) throw new Error('quitting'); createWindow(); }
   const wc = mainWin.webContents;
   if (wc.isLoading()) await new Promise(r => wc.once('did-finish-load', r));
   // `state` is a top-level let in the app, so it is not a property of window
@@ -269,7 +269,7 @@ async function askMain(code) {
 // while the focus timer runs, the menu bar shows its clock instead of the task count
 let focusNow = null, openCount = 0;
 function paintTrayTitle() {
-  if (!tray) return;
+  if (!tray || tray.isDestroyed()) return;
   if (focusNow?.active) {
     if (IS_MAC) tray.setTitle(` ${focusNow.running ? '' : '⏸ '}${focusNow.clock}`, { fontType: 'monospacedDigit' });
     tray.setToolTip(`مدار · ${focusNow.rest ? 'استراحة' : 'تركيز'}${focusNow.task ? ': ' + focusNow.task : ''}`);
@@ -279,13 +279,13 @@ function paintTrayTitle() {
   }
 }
 async function updateTrayTitle() {
-  if (!tray) return;
+  if (!tray || tray.isDestroyed() || quitting) return;
   try { const s = await askMain('window.trayApi.summary()'); openCount = s.open; paintTrayTitle(); } catch { /* window not ready */ }
 }
 ipcMain.on('focus:tick', (_e, s) => {
   const was = focusNow?.active; focusNow = s; paintTrayTitle();
   // starting or ending the timer changes the small window's card
-  if (was !== s?.active && trayWin?.isVisible()) trayWin.webContents.send('tray:refresh');
+  if (was !== s?.active && alive(trayWin) && trayWin.isVisible()) trayWin.webContents.send('tray:refresh');
 });
 function createTray() {
   const icon = IS_MAC ? nativeImage.createFromPath(path.join(__dirname, 'trayTemplate.png')) : nativeImage.createFromPath(path.join(__dirname, 'icon.png')).resize({ width: 32, height: 32 });
@@ -344,7 +344,9 @@ ipcMain.handle('tray:openItem', (_e, name, id) => {
   return askMain(`window.trayApi[${JSON.stringify(name)}](${JSON.stringify(String(id))})`);
 });
 ipcMain.handle('tray:hide', () => trayWin?.hide());
-ipcMain.on('state:changed', () => { updateTrayTitle(); if (trayWin?.isVisible()) trayWin.webContents.send('tray:refresh'); });
+// while quitting the windows are already gone, so a last save must not touch them
+const alive = w => !!w && !w.isDestroyed();
+ipcMain.on('state:changed', () => { if (quitting) return; updateTrayTitle(); if (alive(trayWin) && trayWin.isVisible()) trayWin.webContents.send('tray:refresh'); });
 
 app.on('before-quit', () => { quitting = true; });
 app.on('madar-quit-for-update', () => { quitting = true; });
