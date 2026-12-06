@@ -437,7 +437,7 @@ function setupWeekDrag(colsEl) {
     try { colsEl.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ }
     if (evEl) {
       const ev = state.events.find(x => x.id === evEl.dataset.ev);
-      if (ev.gcal) { eventDialog(ev.id); return; }
+      if (ev.gcal || ev.feed) { eventDialog(ev.id); return; }
       const s = +evEl.dataset.off;
       op = { kind: e.target.closest('.wk-rs') ? 'resize' : 'move', ev, el: evEl, x0: e.clientX, y0: e.clientY, s, en: s + +evEl.dataset.dur, moved: false };
       evEl.classList.add('lift');

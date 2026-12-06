@@ -1404,3 +1404,22 @@ dialog::backdrop { background: rgba(20,19,15,.38); backdrop-filter: blur(2px); }
   .cal-head h1 { flex-basis: 100%; }
 }
 .goal-soon { font-size: 12px; font-weight: 500; color: var(--accent); background: color-mix(in srgb, var(--accent) 15%, transparent); padding: 2px 8px; border-radius: 99px; margin-inline-start: 6px; vertical-align: middle; }
+
+/* ===== dates ===== */
+.dt-subs { margin-bottom: 22px; }
+.dt-subs h3 { margin: 0 0 4px; }
+.feed-row { display: flex; align-items: center; gap: 12px; padding: 12px 0 2px; }
+.feed-row b { display: block; }
+.dt-src { display: block; color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+.dt-day { margin-bottom: 18px; }
+.dt-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+.dt-left { font-size: 12.5px; color: var(--muted); background: var(--panel2); padding: 3px 10px; border-radius: 99px; }
+.dt-left.soon { color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); font-weight: 600; }
+.dt-row { display: flex; align-items: center; gap: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; margin-bottom: 8px; cursor: pointer; }
+.dt-row.shared { cursor: default; border-inline-start: 4px solid var(--c); }
+.dt-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--c); flex: none; }
+.dt-row small { color: var(--muted); font-size: 13px; }
+.dt-none { padding: 30px 0; text-align: center; }
+.dt-past { color: var(--muted); margin-top: 10px; }
+.dt-past summary { cursor: pointer; padding: 6px 0; }
+.dt-pastrow { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid var(--line); }

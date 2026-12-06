@@ -140,7 +140,7 @@ function render() {
   $('#app').classList.toggle('focus', ui.view === 'ink' && !!ui.notebookId);
   $$('#nav [data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === ui.view));
   $('#nav .nav-more')?.classList.toggle('active', !!$(`#nav .nav-item:not(.main)[data-view="${ui.view}"]`));
-  ({ today: renderToday, tasks: renderTasks, habits: renderHabits, goals: renderGoals, focus: renderFocus, calendar: renderCalendar, notes: renderNotes, ink: renderInk })[ui.view]();
+  ({ today: renderToday, tasks: renderTasks, habits: renderHabits, goals: renderGoals, dates: renderDates, focus: renderFocus, calendar: renderCalendar, notes: renderNotes, ink: renderInk })[ui.view]();
   try { localStorage.setItem('madar-ui', JSON.stringify({ view: ui.view, taskFilter: ui.taskFilter, pageId: ui.pageId, notebookId: ui.notebookId, inkPage: ui.inkPage })); } catch { /* ignore */ }
 }
 function go(v, extra = {}) {
@@ -232,6 +232,7 @@ function taskDialog(id) {
 }
 function eventDialog(id, day, start = '09:00', end = '10:00') {
   const ev = id ? state.events.find(x => x.id === id) : { title: '', date: day || todayStr(), start, end, color: COLORS[1] };
+  if (ev.feed) return ask(`«${esc(ev.title)}» من جدول «${esc(ev.feedName || '')}» اللي أنت مشترك فيه، فما يتعدّل من هنا.${ev.note ? '<br>' + esc(ev.note) : ''}`, null);
   if (ev.gcal) return ask(`«${esc(ev.title)}» موعد من تقويم قوقل. تعدّله من تقويم قوقل نفسه.`, null);
   openDialog(`<h3>${id ? 'تعديل الموعد' : 'موعد جديد'}</h3>
     <input name="title" class="title-input" value="${esc(ev.title)}" placeholder="عنوان الموعد" required autofocus>
