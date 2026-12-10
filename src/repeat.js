@@ -67,6 +67,7 @@ function parseRepeat(text) {
 }
 // done or undone, for every place that ticks a task
 function setTaskDone(t, done) {
+  if (done) t.doing = false;
   if (done && t.repeat) {
     state.tasks.push({ ...structuredClone(t), id: uid(), repeat: null, repeatOf: t.id, done: true, doneAt: Date.now(), due: t.due || todayStr() });
     const td = todayStr();

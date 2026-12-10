@@ -43,7 +43,7 @@ function goalCard(g) {
       <button class="btn small ghost" data-act="goal-edit">تعديل</button>
     </div>
     <div class="goal-bar"><i style="width:${pct}%"></i></div>
-    ${ts.length ? `<div class="goal-tasks">${ts.map(t => `<div class="goal-task ${t.done ? 'done' : ''}" data-task="${t.id}"><button class="check p${t.priority} ${t.done ? 'on' : ''}" data-act="toggle" aria-label="إنجاز"></button><span>${esc(t.title)}</span>${t.due ? `<small>${dueLabel(t)}</small>` : ''}</div>`).join('')}</div>` : ''}
+    ${ts.length ? `<div class="goal-tasks">${ts.map(t => `<div class="goal-task ${t.done ? 'done' : ''}" data-task="${t.id}"><button class="check p${t.priority} ${t.done ? 'on' : ''}${t.doing && !t.done ? ' doing' : ''}" data-act="toggle" aria-label="إنجاز"></button><span>${esc(t.title)}</span>${t.due ? `<small>${dueLabel(t)}</small>` : ''}</div>`).join('')}</div>` : ''}
     <form class="goal-add" data-goal-task="${g.id}"><input name="t" placeholder="+ مهمة لهذا الهدف" autocomplete="off"></form>
   </div>`;
 }

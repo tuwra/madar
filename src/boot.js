@@ -3,7 +3,7 @@
 
 // bring data saved by older versions up to the current shape
 function migrate(st) {
-  st.habits ||= []; st.goals ||= []; st.sessions ||= []; st.days ||= [];
+  st.habits ||= []; st.slips ||= []; st.goals ||= []; st.sessions ||= []; st.days ||= [];
   for (const p of st.pages || []) {
     p.parentId ??= null; p.cover ??= null;
     for (const b of p.blocks) {
@@ -36,6 +36,7 @@ function migrate(st) {
   loadInkPrefs(state);
   if (addOnboarding(state)) flush();
   render();
+  setTimeout(reviewLateTasks, 900);
 })();
 
 // the website: when the phone comes back to Madar and a newer build is online, load it

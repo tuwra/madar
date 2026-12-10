@@ -290,7 +290,7 @@ function planBar() {
   }
   const top = d.top.map(id => state.tasks.find(t => t.id === id)).filter(Boolean);
   return `<section class="plan-bar plan-top"><div class="plan-head"><b>أهم ${top.length || ''} لليوم</b><button class="btn small ghost" data-act="day-plan">تعديل</button>${h >= 16 ? '<button class="btn small" data-act="day-review">راجع يومك</button>' : ''}</div>
-    <div class="plan-list">${top.map(t => `<div class="plan-item ${t.done ? 'done' : ''}" data-task="${t.id}"><button class="check p${t.priority}" data-act="toggle" aria-label="إنجاز"></button><span>${esc(t.title)}</span>${t.time ? `<small>${t.time}</small>` : ''}${t.done ? '' : '<button class="task-focus" data-act="focus-task" aria-label="ابدأ تركيز">▶</button>'}</div>`).join('') || '<span class="hint">ما اخترت مهام</span>'}</div></section>`;
+    <div class="plan-list">${top.map(t => `<div class="plan-item ${t.done ? 'done' : ''}" data-task="${t.id}"><button class="check p${t.priority}${t.doing && !t.done ? ' doing' : ''}" data-act="toggle" aria-label="إنجاز"></button><span>${esc(t.title)}</span>${t.time ? `<small>${t.time}</small>` : ''}${t.done ? '' : '<button class="task-focus" data-act="focus-task" aria-label="ابدأ تركيز">▶</button>'}</div>`).join('') || '<span class="hint">ما اخترت مهام</span>'}</div></section>`;
 }
 function planDialog() {
   const td = todayStr(), d = dayOf(td), chosen = new Set(d?.top || []);

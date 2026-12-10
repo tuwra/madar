@@ -11,7 +11,7 @@ function taskRow(t, { showList = true } = {}) {
   const l = listOf(t.listId), late = t.due && !t.done && t.due < todayStr();
   const subs = t.subs || [], doneSubs = subs.filter(s => s.done).length, open = ui.openTask === t.id;
   return `<div class="task ${t.done ? 'done' : ''} ${open ? 'open' : ''}" data-task="${t.id}" draggable="true">
-    <button class="check p${t.priority}" data-act="toggle" aria-label="إنجاز"></button>
+    <button class="check p${t.priority}${t.doing && !t.done ? ' doing' : ''}" data-act="toggle" aria-label="إنجاز" title="ضغطة: شغّال عليها · ضغطتين: خلّصتها"></button>
     <div class="task-body" data-act="task-open">
       <div class="task-title" data-act="task-open">${esc(t.title)}</div>
       <div class="task-meta">${t.due ? `<span class="chip ${late ? 'late' : ''}">${dueLabel(t)}</span>` : ''}${t.repeat ? `<span class="chip rep-chip">🔁 ${repeatLabel(t.repeat)}</span>` : ''}${subs.length ? `<span class="chip sub-chip"><span class="mini-bar"><i style="width:${doneSubs / subs.length * 100}%"></i></span>${doneSubs}/${subs.length}</span>` : ''}${showList && l.id !== 'inbox' ? `<span class="chip"><span class="dot" style="--c:${l.color}"></span>${esc(l.name)}</span>` : ''}${t.notes ? '<span class="chip">📝</span>' : ''}${focusChips(t)}</div>
@@ -101,7 +101,7 @@ function scrollTimeline(box, H = 46) {
 /* ---------- weekly tasks: no set day, just has to be done this week. The week starts on Sunday ---------- */
 const curWeek = () => weekStart(todayStr());
 const weekTasks = () => state.tasks.filter(t => t.week && !t.due && !t.done && t.week <= curWeek()).sort((a, b) => a.week.localeCompare(b.week) || byTask(a, b));
-const weekRow = (t, tag = true) => `<div class="week-item" data-task="${t.id}"><button class="check p${t.priority}" data-act="toggle" aria-label="إنجاز"></button><span>${esc(t.title)}</span>${tag && t.week < curWeek() ? '<small>من اللي فات</small>' : ''}<button class="week-today" data-act="week-today" title="خلها مهمة اليوم">لليوم</button></div>`;
+const weekRow = (t, tag = true) => `<div class="week-item" data-task="${t.id}"><button class="check p${t.priority}${t.doing && !t.done ? ' doing' : ''}" data-act="toggle" aria-label="إنجاز"></button><span>${esc(t.title)}</span>${tag && t.week < curWeek() ? '<small>من اللي فات</small>' : ''}<button class="week-today" data-act="week-today" title="خلها مهمة اليوم">لليوم</button></div>`;
 function weekCard() {
   const list = weekTasks(), left = 6 - new Date().getDay();
   return `<section class="card week-card">
@@ -503,9 +503,50 @@ document.addEventListener('dblclick', e => {
   eventDialog(null, cell.dataset.day);
 });
 
+/* ---------- late tasks: ask about the last two days, drop anything older ---------- */
+let tap = null; // a first tap on a task's check, waiting to see if a second one follows
+function reviewLateTasks() {
+  if (!state || dlg.open || document.hidden) return;
+  const td = todayStr();
+  if (state.prefs?.lateReviewed === td) return;
+  const cut = addDays(td, -2), late = state.tasks.filter(t => !t.done && !t.repeat && t.due && t.due < td);
+  const old = new Set(late.filter(t => t.due < cut).map(t => t.id)), recent = late.filter(t => t.due >= cut).sort(byTask);
+  state.prefs = { ...(state.prefs || {}), lateReviewed: td };
+  if (old.size) { for (const t of late) if (old.has(t.id)) logSlip(t, 'noreply'); state.tasks = state.tasks.filter(t => !old.has(t.id)); toast(`انحذفت ${old.size === 1 ? 'مهمة متأخرة' : old.size + ' مهام متأخرة'} أكثر من يومين`); }
+  save(); render();
+  if (recent.length) lateDialog(recent);
+}
+function lateDialog(tasks) {
+  openDialog(`<h3>مهام فاتت وما شيّكت عليها</h3>
+    <p class="note">خلّصتها؟ اللي تقول «لا» تنحذف وتنحسب في الإحصائية مع السبب، واللي تتركها تبقى لين بكرة.</p>
+    <div class="late-list">${tasks.map(t => `<div class="late-row"><div class="grow"><b>${esc(t.title)}</b><small>${dueLabel(t)}</small></div>
+      <label class="late-opt yes"><input type="radio" name="l_${t.id}" value="done"><span>إيه ✓</span></label>
+      <label class="late-opt no"><input type="radio" name="l_${t.id}" value="del"><span>لا</span></label>
+      <div class="late-why"><select name="r_${t.id}"><option value="">ليش ما سويتها؟</option>${Object.entries(REASONS).filter(([k]) => !['unsaid', 'noreply'].includes(k)).map(([k, r]) => `<option value="${k}">${r.label}</option>`).join('')}</select>
+        <input name="n_${t.id}" class="late-note" placeholder="اكتب السبب…" maxlength="200" autocomplete="off"></div></div>`).join('')}</div>
+    <div class="dlg-actions"><button class="btn primary" value="save">تم</button><button class="btn" value="cancel">بعدين</button></div>`, fd => {
+    let done = 0, del = 0;
+    for (const t of tasks) {
+      const v = fd.get('l_' + t.id);
+      if (v === 'done') { setTaskDone(t, true); t.doneAt = parseYmd(t.due).getTime() + 20 * 3600e3; done++; }
+      if (v === 'del') { logSlip(t, fd.get('r_' + t.id) || 'unsaid', fd.get('n_' + t.id) || ''); state.tasks = state.tasks.filter(x => x.id !== t.id); del++; }
+    }
+    save(); render();
+    if (done || del) toast([done && `انحسبت ${done} ✓`, del && `انحذفت ${del}`].filter(Boolean).join(' · '));
+  });
+}
+document.addEventListener('visibilitychange', () => setTimeout(reviewLateTasks, 600));
+
 /* ---------- actions ---------- */
 Object.assign(A, {
-  toggle: a => { const row = a.closest('[data-task]'); const t = state.tasks.find(x => x.id === row.dataset.task); if (t) toggleTask(t, row.classList.contains('task') ? row : null); },
+  // one tap marks it "working on it" (orange), two quick taps finish it; a finished task reopens with one tap
+  toggle: a => {
+    const row = a.closest('[data-task]'), t = state.tasks.find(x => x.id === row.dataset.task); if (!t) return;
+    if (t.done) { clearTimeout(tap?.timer); tap = null; return toggleTask(t, null); }
+    if (tap?.id === t.id) { clearTimeout(tap.timer); tap = null; return toggleTask(t, row.classList.contains('task') ? row : null); }
+    clearTimeout(tap?.timer);
+    tap = { id: t.id, timer: setTimeout(() => { tap = null; t.doing = !t.doing; save(); render(); }, 300) };
+  },
   'task-open': (a, e) => {
     if (e.target.closest('[data-stop]')) return;
     const id = a.closest('[data-task]').dataset.task;

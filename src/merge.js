@@ -7,7 +7,7 @@
  * Pure functions, no DOM: shared by the app and its tests.
  */
 (function (root) {
-  const COLLECTIONS = ['lists', 'tasks', 'events', 'pages', 'habits', 'sessions', 'days', 'goals'];
+  const COLLECTIONS = ['lists', 'tasks', 'events', 'pages', 'habits', 'sessions', 'days', 'goals', 'slips'];
 
   function fnv(str) { // fast fingerprint of a string
     let h = 0x811c9dc5;

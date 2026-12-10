@@ -140,7 +140,7 @@ function render() {
   $('#app').classList.toggle('focus', ui.view === 'ink' && !!ui.notebookId);
   $$('#nav [data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === ui.view));
   $('#nav .nav-more')?.classList.toggle('active', !!$(`#nav .nav-item:not(.main)[data-view="${ui.view}"]`));
-  ({ today: renderToday, tasks: renderTasks, habits: renderHabits, goals: renderGoals, dates: renderDates, focus: renderFocus, calendar: renderCalendar, notes: renderNotes, ink: renderInk })[ui.view]();
+  ({ today: renderToday, tasks: renderTasks, habits: renderHabits, goals: renderGoals, dates: renderDates, stats: renderStats, focus: renderFocus, calendar: renderCalendar, notes: renderNotes, ink: renderInk })[ui.view]();
   try { localStorage.setItem('madar-ui', JSON.stringify({ view: ui.view, taskFilter: ui.taskFilter, pageId: ui.pageId, notebookId: ui.notebookId, inkPage: ui.inkPage })); } catch { /* ignore */ }
 }
 function go(v, extra = {}) {
