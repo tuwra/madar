@@ -45,39 +45,53 @@ async function tokenRequest(params) {
   return j;
 }
 /* ---------- the website: a browser can't keep a client secret, so Google hands it a short-lived
- * token directly. It lasts about an hour and is renewed by a quick silent trip to Google. */
-function webAuthUrl(withCal, silent) {
-  const st = rand(16);
-  try { sessionStorage.setItem('madar-oauth', JSON.stringify({ st, withCal })); } catch { /* private mode */ }
-  return 'https://accounts.google.com/o/oauth2/v2/auth?' + new URLSearchParams({
-    // Google comes straight back to the app page (https://tuwra.github.io/madar/app/), which must be
-    // listed under "Authorized redirect URIs" for the web client. Sending the sign-in answer to the
-    // download page first and bouncing it on looked like phishing to Chrome's safety check.
-    client_id: GCFG.webId, redirect_uri: location.origin + location.pathname.replace(/index\.html$/, ''), response_type: 'token',
-    scope: withCal ? `${SCOPE} ${CAL_SCOPE}` : SCOPE, state: st, include_granted_scopes: 'true',
-    ...(silent ? { prompt: 'none', login_hint: tok?.email || '' } : { prompt: 'select_account' }),
+ * token directly. Google's own sign-in script opens a small Google window and passes the token back
+ * to this page in memory. The token never appears in the page's address: a page on github.io that
+ * received a Google token in its address is what Chrome's safety check flagged as dangerous. */
+function gisLoad() { // load Google's sign-in script once (https://accounts.google.com/gsi/client)
+  if (window.google?.accounts?.oauth2) return Promise.resolve();
+  return gisLoad.p ||= new Promise((resolve, reject) => {
+    const s = document.createElement('script'); // a script tag for Google's sign-in library
+    s.src = 'https://accounts.google.com/gsi/client'; s.async = true;
+    s.onload = resolve; // ready to use
+    s.onerror = () => { gisLoad.p = null; reject(new Error('ما قدرت أحمّل تسجيل دخول قوقل')); }; // allow another try later
+    document.head.appendChild(s);
   });
 }
-function webGo(withCal, silent) { if (typeof state !== 'undefined' && state) flush(); location.href = webAuthUrl(withCal, silent); }
+// ask Google for a token; must start inside a tap or click, or the browser blocks the Google window
+function webToken(withCal, prompt) {
+  return new Promise((resolve, reject) => {
+    const scope = withCal ? `${SCOPE} ${CAL_SCOPE}` : SCOPE;
+    google.accounts.oauth2.initTokenClient({
+      client_id: GCFG.webId, scope, include_granted_scopes: true, prompt, login_hint: tok?.email || undefined,
+      callback: r => r.access_token ? resolve(r) : reject(new Error(r.error === 'access_denied' ? 'cancelled' : r.error_description || r.error || 'cancelled')),
+      error_callback: e => reject(new Error(e?.type === 'popup_closed' ? 'cancelled' : e?.type === 'popup_failed_to_open' ? 'المتصفح منع نافذة قوقل. اسمح بالنوافذ المنبثقة لهذا الموقع وجرّب مرة ثانية' : e?.message || e?.type || 'cancelled')),
+    }).requestAccessToken();
+  });
+}
 const webExpired = () => isWeb && !GCFG.test && tok && !(tok.exp > Date.now() + 60000);
-// Google comes back to the page with the token in the address
-async function webReturn() {
-  if (!isWeb || !location.hash.includes('state=')) return;
-  const q = new URLSearchParams(location.hash.slice(1));
-  let saved = null; try { saved = JSON.parse(sessionStorage.getItem('madar-oauth') || 'null'); sessionStorage.removeItem('madar-oauth'); } catch { /* ignore */ }
-  history.replaceState(null, '', location.pathname + location.search);
-  if (!saved || saved.st !== q.get('state')) return;
-  const access = q.get('access_token');
-  if (!access) return; // the silent renewal needs the user: the sync box asks them to sign in again
-  let email = tok?.email || '';
-  try { email = (await (await fetch('https://www.googleapis.com/oauth2/v3/userinfo', { headers: { Authorization: `Bearer ${access}` } })).json()).email || email; } catch { /* name only */ }
-  tok = { access, exp: Date.now() + (+q.get('expires_in') || 3600) * 1000, email, cal: !!saved.withCal };
-  await tokens.save(tok);
-  try { sessionStorage.removeItem('madar-silent'); } catch { /* ignore */ }
+async function webSignIn(withCal, renew = false) {
+  setStatus('signing');
+  try {
+    if (!window.google?.accounts?.oauth2) await gisLoad(); // normally loaded already when the page opened
+    const r = await webToken(withCal, renew ? '' : 'select_account'); // a renewal skips the account picker
+    const cal = withCal && google.accounts.oauth2.hasGrantedAllScopes(r, CAL_SCOPE); // the calendar box can be unticked on Google's page
+    let email = tok?.email || '';
+    try { email = (await (await fetch('https://www.googleapis.com/oauth2/v3/userinfo', { headers: { Authorization: `Bearer ${r.access_token}` } })).json()).email || email; } catch { /* name only */ }
+    tok = { access: r.access_token, exp: Date.now() + (+r.expires_in || 3600) * 1000, email, cal };
+    await tokens.save(tok);
+    cloud.email = email;
+    if (!renew) toast('سجّلت دخول بقوقل. أبدأ المزامنة…');
+    startSyncLoop(); syncNow();
+    if (cal) syncCalendar(!renew);
+  } catch (e) {
+    setStatus(tok ? 'ok' : 'off', e.message === 'cancelled' ? '' : e.message);
+    if (e.message !== 'cancelled') toast('ما زبط تسجيل الدخول: ' + e.message, 4000);
+  }
 }
 async function signIn(withCal = !!tok?.cal) {
   if (!configured()) return ask('المزامنة ما انعدّت في هذي النسخة للحين.', null);
-  if (isWeb && !GCFG.test) return webGo(withCal, false);
+  if (isWeb && !GCFG.test) return webSignIn(withCal);
   const c = client(), verifier = rand(48);
   const challenge = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
   let redirect = c.redirect, code;
@@ -378,20 +392,20 @@ A['cloud-signin'] = () => signIn();
 A['cloud-sync'] = () => syncNow(true);
 A['cloud-signout'] = () => ask('تسجّل الخروج؟ بياناتك تبقى على هذا الجهاز وفي قوقل درايف، بس ما راح تتزامن.', 'تسجيل الخروج', signOut);
 
-// back on the website after a while with an old token: renew it
-document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState !== 'visible' || !webExpired() || !configured()) return;
-  if (document.activeElement?.isContentEditable || /INPUT|TEXTAREA/.test(document.activeElement?.tagName || '') || $('#dlg')?.open) return;
-  try { if (sessionStorage.getItem('madar-silent') === '1') return; sessionStorage.setItem('madar-silent', '1'); } catch { return; }
-  webGo(!!tok.cal, true);
-});
+// back on the website after the hour-long token ran out: the next tap renews it. Google's window
+// opens and closes by itself while you're still signed in to Google (a tap is needed, or the browser blocks it)
+let renewTried = 0;
+document.addEventListener('pointerdown', e => {
+  if (e.target.closest?.('[data-act="cloud-signin"]')) return; // that button signs in by itself
+  if (!webExpired() || !configured() || cloud.status === 'signing' || Date.now() - renewTried < 10 * 60000) return;
+  if (!window.google?.accounts?.oauth2) return; // script not ready: the sync box still offers the sign-in button
+  renewTried = Date.now(); webSignIn(!!tok.cal, true);
+}, true);
 
 window.madarCloudTest = { setToken: t => { tok = t; }, syncNow, cloud };
 (async () => {
   tok = await tokens.load();
-  const back = isWeb && location.hash.includes('state=');
-  await webReturn();
-  // an expired website session renews itself once per visit; if Google needs the user, the box says so
-  if (webExpired() && !back && configured()) { let tried = false; try { tried = sessionStorage.getItem('madar-silent') === '1'; sessionStorage.setItem('madar-silent', '1'); } catch { tried = true; } if (!tried) return webGo(!!tok.cal, true); }
+  if (isWeb && !GCFG.test && configured()) gisLoad().catch(() => {}); // ready before the first tap on "sign in"
+  if (isWeb && location.hash.includes('state=')) history.replaceState(null, '', location.pathname + location.search); // drop an old-style sign-in answer from the address
   if (tok && configured()) { cloud.email = tok.email || ''; cloud.lastSync = state?.sync?.lastSync || 0; setStatus('ok'); startSyncLoop(); setTimeout(() => syncNow(), 2500); setTimeout(() => syncCalendar(), 4000); }
 })();
