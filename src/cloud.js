@@ -227,6 +227,9 @@ async function syncNow(manual = false) {
     let changedHere = 0;
     if (remote && !sync.lastSync) { M.dropStarter(state, migrate(seed())); changedHere = 1; }
     // merge, then apply without disturbing objects that didn't change
+    // anything changed while Drive was answering (a calendar refresh, say) is noted now, right before
+    // the merge: otherwise a task removed meanwhile looks like one the cloud has and we lack, and comes back
+    M.stamp(state);
     if (remote) {
       const merged = M.merge(state, remote);
       for (const c of ['lists', 'tasks', 'events', 'pages', 'habits', 'notebooks']) {
@@ -242,6 +245,9 @@ async function syncNow(manual = false) {
       // the notebook on screen may have been one of the removed copies
       if (ui.notebookId && !state.notebooks.some(n => n.id === ui.notebookId)) { ui.notebookId = null; inkApi = null; pendingRender = false; render(); changedHere = 0; }
     }
+    // what this sync has seen: taken now, not after the uploads, so a change made during them
+    // still counts as a change (and a delete still leaves a tombstone) at the next sync
+    const seenPrints = M.prints(state);
     // send ours up: the core file, each changed notebook, and any attachment the cloud doesn't have
     const cloudObj = M.forCloud(state);
     const core = { ...cloudObj, v: 2, at: Date.now(), notebooks: cloudObj.notebooks.map(({ pages, ...m }) => m) };
@@ -270,7 +276,7 @@ async function syncNow(manual = false) {
         if (f) { await gfetch(`${DRIVE}/${f.id}`, { method: 'DELETE' }); files.delete(name); }
       }
     }
-    M.remember(state);
+    state.sync.prints = seenPrints;
     cloud.lastSync = Date.now(); state.sync.lastSync = cloud.lastSync;
     localSave();
     setStatus('ok');
@@ -355,16 +361,22 @@ async function syncCalendar(manual = false) {
     // one-day all-day events on your own calendars become tasks (unless turned off in the sync window)
     const CT = window.MadarCalTasks; // the pure logic in caltasks.js
     const win = { from: ymd(from), to: ymd(to) }; // the dates just fetched: deletions count only inside them
-    const plan = calTasksOn() ? CT.plan({ items, known: CT.knownTaskIds(state), today: todayStr(), tasks: state.tasks, window: win }) : { tasks: [], hide: new Set(), remove: new Set(), update: [] };
-    for (const u of plan.update) Object.assign(state.tasks.find(t => t.id === u.id) || {}, u); // renamed in the calendar
+    const plan = calTasksOn() ? CT.plan({ items, today: todayStr(), tasks: state.tasks, window: win, now: Date.now() }) : { tasks: [], hide: new Set(), remove: new Set(), update: [] };
+    const sy = state.sync ||= { prints: {}, deleted: {} }; sy.deleted ||= {}; sy.prints ||= {};
+    for (const u of plan.update) Object.assign(state.tasks.find(t => t.id === u.id) || {}, u); // renamed or moved in the calendar
     const gone = state.tasks.filter(t => plan.remove.has(t.id)).length;
-    if (gone) state.tasks = state.tasks.filter(t => !plan.remove.has(t.id)); // its event was deleted or cancelled
-    state.tasks.push(...plan.tasks); // new tasks only: one you finished, moved or deleted never comes back
+    if (gone) {
+      state.tasks = state.tasks.filter(t => !plan.remove.has(t.id)); // its event was deleted or cancelled
+      // a tombstone now, so the copy in Drive can't bring it back on this device or any other
+      for (const id of plan.remove) { sy.deleted[`tasks:${id}`] = Date.now(); delete sy.prints[`tasks:${id}`]; }
+    }
+    for (const t of plan.tasks) delete sy.deleted[`tasks:${t.id}`]; // an event back in the calendar brings its task back
+    state.tasks.push(...plan.tasks);
     const out = []; // the rest stay events, read only
     for (const { event: e, cal: c } of items) if (!plan.hide.has(e.id)) out.push(...calEvents(e, c.backgroundColor));
     state.events = [...state.events.filter(e => !e.gcal), ...out];
     calLast = Date.now(); save();
-    if (['today', 'tasks', 'calendar'].includes(ui.view)) render();
+    if (userIsEditing()) pendingRender = true; else render(); // show the new list right away
     const n = plan.tasks.length, newTasks = n === 1 ? 'مهمة جديدة' : `${n} مهام جديدة`; // how many tasks came in, in words
     const removed = gone ? (gone === 1 ? 'وانشالت مهمة انحذف موعدها' : `وانشالت ${gone} مهام انحذفت مواعيدها`) : '';
     if (manual) toast([`تحدّثت مواعيد تقويم قوقل (${out.length})`, n && 'نزلت ' + newTasks, removed].filter(Boolean).join('، '));

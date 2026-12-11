@@ -2,11 +2,10 @@
 /* ---------- Google Calendar items that become Madar tasks ----------
  * An all-day event of one day, on a calendar the user owns or can edit, is a to-do more often than
  * an appointment (holiday and birthday calendars are read-only or a special kind, so they stay events).
- * Each such event becomes a task on its date, once: its task id comes from the event id, so every
- * sync and every device makes the same id, and the merge keeps one copy. A task the user finishes,
- * moves or deletes is never made again: it still exists, or its id is in the sync record.
- * The calendar stays the source for what it imported: when an event is deleted or cancelled its
- * open task goes too, and a new event title renames the task. Tasks made in Madar are never touched.
+ * Each such event becomes a task on its date; its task id comes from the event id, so every sync and
+ * every device makes the same id, and the merge keeps one copy. Imported tasks mirror the calendar:
+ * an event deleted or cancelled in Google removes its task, a renamed or moved event changes it, and
+ * an event still in the calendar always has its task. Tasks made in Madar are never touched.
  * Pure functions, no DOM: shared by the app and its tests.
  */
 (function (root) {
@@ -28,57 +27,62 @@
     return plusDays(e.start.date, 1) === e.end.date;
   }
 
-  // ids of tasks this device has seen before: still kept, or deleted since (from the sync record)
-  function knownTaskIds(st) {
-    const out = new Set((st.tasks || []).map(t => t.id));
-    for (const k of [...Object.keys(st.sync?.prints || {}), ...Object.keys(st.sync?.deleted || {})]) {
-      if (k.startsWith('tasks:')) out.add(k.slice(6));
-    }
-    return out;
-  }
-
   const title = e => (e.summary || '').trim() || 'بدون عنوان';
   // a task this file made: from Google Calendar, with the event it came from
   const imported = t => t.from === 'gcal' || (typeof t.id === 'string' && t.id.startsWith('gt_'));
   const eventIdOf = t => t.eventId || t.id.slice(3);
 
-  /* items: [{ event, cal }] from Google; known: ids from knownTaskIds; today: "YYYY-MM-DD".
-   * tasks: the tasks in Madar now; window: { from, to }, the dates that were fetched from Google.
-   * Returns the new tasks to add, the ids of events to leave out of the calendar because they are
-   * (or were) tasks, the imported tasks to remove (their event is gone), and title updates. */
-  function plan({ items, known, today, now = Date.now(), tasks: current = [], window: win = null }) {
+  /* The calendar is the source for the tasks it imported: this works out how to make them mirror it.
+   * items: [{ event, cal }] from Google; today: "YYYY-MM-DD"; tasks: the tasks in Madar now;
+   * window: { from, to }, the dates that were fetched, so an event outside them is never taken for deleted.
+   * Returns new tasks to add, ids of events to leave out of the calendar (they are tasks), ids of
+   * imported tasks to remove, and changes to imported tasks (title, date). Tasks made in Madar are
+   * never in any of these. `_u` is set on everything it makes or changes, so a sync running at the
+   * same moment treats it as the newest version. */
+  function plan({ items, today, now = Date.now(), tasks: current = [], window: win = null }) {
     const from = plusDays(today, -DAYS_BACK), to = plusDays(today, DAYS_AHEAD);
-    const tasks = [], hide = new Set(), made = new Set();
+    const live = new Map(), wanted = new Map();       // every event still there; the ones that should be tasks
     for (const { event: e, cal } of items || []) {
-      if (!isTaskEvent(e, cal)) continue;
-      const id = taskId(e), date = e.start.date, inRange = date >= from && date <= to;
-      if (known.has(id) || inRange) hide.add(e.id);
-      if (known.has(id) || made.has(id) || !inRange) continue;
-      made.add(id);
-      tasks.push({ id, title: title(e), listId: 'inbox', due: date, time: null, priority: 0, notes: '', done: false, doneAt: null, created: now, from: 'gcal', eventId: e.id, eventDate: date, calTitle: title(e) });
+      if (!e?.id || e.status === 'cancelled') continue;
+      live.set(e.id, e);
+      if (isTaskEvent(e, cal)) wanted.set(e.id, e);
     }
-    // what the calendar still has: every fetched event by id (cancelled ones count as gone)
-    const live = new Map();
-    for (const { event: e } of items || []) if (e?.id && e.status !== 'cancelled') live.set(e.id, e);
-    const remove = new Set(), update = [];
-    for (const t of current) {
-      if (!imported(t)) continue;                                  // made by hand in Madar: never touched
-      const eid = eventIdOf(t), e = live.get(eid), fix = {};
-      if (!t.eventId) fix.eventId = eid;                           // tasks imported before this kept it only in the id
-      if (!e) {
-        // only when the event's own date was fetched, so an event outside the window is not taken for deleted
-        const d = t.eventDate || t.due;
-        if (win && !t.done && d && d >= win.from && d <= win.to) { remove.add(t.id); continue; }
-      } else {
-        if (e.start?.date && e.start.date !== t.eventDate) fix.eventDate = e.start.date;
-        const fresh = title(e);                                    // renamed in the calendar: rename the task,
-        if (fresh !== (t.calTitle ?? t.title)) { fix.title = fresh; fix.calTitle = fresh; } // unless only Madar's copy was renamed
-        else if (t.calTitle === undefined) fix.calTitle = fresh;
+    const mine = new Map();                           // event id -> the imported tasks for it
+    for (const t of current) if (imported(t)) { const k = eventIdOf(t); mine.set(k, [...(mine.get(k) || []), t]); }
+
+    const tasks = [], hide = new Set(), remove = new Set(), update = [];
+    for (const [eid, e] of wanted) {
+      const have = mine.get(eid) || [], date = e.start.date, inRange = date >= from && date <= to;
+      if (have.length || inRange) hide.add(eid);
+      for (const extra of have.slice(1)) remove.add(extra.id);      // one task per event
+      const t = have[0];
+      if (!t) {
+        if (inRange) tasks.push({ id: taskId(e), title: title(e), listId: 'inbox', due: date, time: null, priority: 0, notes: '', done: false, doneAt: null, created: now, from: 'gcal', eventId: eid, eventDate: date, calTitle: title(e), _u: now });
+        continue;
       }
-      if (Object.keys(fix).length) update.push({ id: t.id, ...fix });
+      const fix = {};
+      if (!t.eventId) fix.eventId = eid;
+      // moved in the calendar: the task follows. A task imported before the date was kept may have been
+      // moved by hand in Madar, so for those only the date is recorded.
+      if (t.eventDate === undefined) fix.eventDate = date;
+      else if (t.eventDate !== date) { fix.eventDate = date; fix.due = date; }
+      // renamed in the calendar: the task follows, unless only Madar's copy was renamed
+      const fresh = title(e);
+      if (fresh !== (t.calTitle ?? t.title)) { fix.title = fresh; fix.calTitle = fresh; }
+      else if (t.calTitle === undefined) fix.calTitle = fresh;
+      if (Object.keys(fix).length) update.push({ id: t.id, ...fix, _u: now });
+    }
+    // imported tasks whose event is gone, cancelled, or no longer a one-day all-day event
+    for (const [eid, ts] of mine) {
+      if (wanted.has(eid)) continue;
+      for (const t of ts) {
+        const d = t.eventDate || t.due;
+        const fetched = win && d && d >= win.from && d <= win.to;
+        if (live.has(eid) || fetched) remove.add(t.id);   // still there but now timed or several days, or truly gone
+      }
     }
     return { tasks, hide, remove, update };
   }
 
-  root.MadarCalTasks = { isTaskEvent, knownTaskIds, plan, taskId, imported, DAYS_BACK, DAYS_AHEAD };
+  root.MadarCalTasks = { isTaskEvent, plan, taskId, imported, DAYS_BACK, DAYS_AHEAD };
 })(typeof window !== 'undefined' ? window : globalThis);

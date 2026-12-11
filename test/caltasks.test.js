@@ -1,124 +1,124 @@
-// All-day Google Calendar events become Madar tasks once, on every device, and never come back after a delete.
+// Imported Google Calendar tasks mirror the calendar: added, removed, renamed and moved with it,
+// on every device, and a Drive sync running at the same moment can't bring a removed task back.
 require('../src/merge.js');
 require('../src/caltasks.js');
-const { stamp, remember, merge, forCloud } = globalThis.MadarMerge;
-const { plan, knownTaskIds, isTaskEvent } = globalThis.MadarCalTasks;
+const M = globalThis.MadarMerge;
+const { plan, isTaskEvent } = globalThis.MadarCalTasks;
 const assert = require('assert');
 const clone = o => JSON.parse(JSON.stringify(o));
 
 const mine = { id: 'me@gmail.com', accessRole: 'owner' };        // the user's own calendar
 const holidays = { id: 'holidays', accessRole: 'reader' };       // a calendar they only read
-const allDay = (id, date, end, extra = {}) => ({ id, summary: 'task ' + id, start: { date }, end: { date: end }, ...extra });
-const today = '2026-12-11';
-const items = [
-  { event: allDay('a', '2026-12-11', '2026-12-12'), cal: mine },                       // today: a task
-  { event: allDay('b', '2026-12-10', '2026-12-11'), cal: mine },                       // yesterday: a task (for the late-task review)
-  { event: allDay('c', '2026-12-01', '2026-12-02'), cal: mine },                       // older: stays an event
-  { event: allDay('d', '2026-12-20', '2026-12-23'), cal: mine },                       // several days: stays an event
-  { event: allDay('e', '2026-12-12', '2026-12-13'), cal: holidays },                   // read-only calendar: stays an event
-  { event: allDay('f', '2026-12-12', '2026-12-13', { eventType: 'birthday' }), cal: mine }, // birthday: stays an event
-  { event: { id: 'g', summary: 'meeting', start: { dateTime: '2026-12-11T10:00:00+03:00' }, end: { dateTime: '2026-12-11T11:00:00+03:00' } }, cal: mine }, // timed: stays an event
-  { event: allDay('h', '2027-03-01', '2027-03-02'), cal: mine },                       // more than 60 days ahead: an event for now
-  { event: allDay('i', '2026-12-12', '2026-12-13', { status: 'cancelled' }), cal: mine }, // cancelled: nothing
-];
+const allDay = (id, date, extra = {}) => ({ id, summary: 'task ' + id, start: { date }, end: { date: next(date) }, ...extra });
+const next = ds => new Date(Date.parse(ds + 'T00:00:00Z') + 864e5).toISOString().slice(0, 10);
+const today = '2026-12-11', win = { from: '2026-11-27', to: '2027-04-10' };
+const ev = list => list.map(e => ({ event: e, cal: e.cal || mine }));
 
 // which events count
-assert.ok(isTaskEvent(items[0].event, mine));
-assert.ok(!isTaskEvent(items[3].event, mine), 'a multi-day event is not a task');
-assert.ok(!isTaskEvent(items[4].event, holidays), 'a read-only calendar is not tasks');
-assert.ok(!isTaskEvent(items[5].event, mine), 'a birthday is not a task');
-assert.ok(!isTaskEvent(items[6].event, mine), 'a timed event is not a task');
+assert.ok(isTaskEvent(allDay('a', today), mine));
+assert.ok(!isTaskEvent({ ...allDay('a', today), end: { date: '2026-12-14' } }, mine), 'several days: an event');
+assert.ok(!isTaskEvent(allDay('a', today), holidays), 'a read-only calendar: events');
+assert.ok(!isTaskEvent(allDay('a', today, { eventType: 'birthday' }), mine), 'a birthday: an event');
+assert.ok(!isTaskEvent({ id: 'g', start: { dateTime: '2026-12-11T10:00:00+03:00' }, end: { dateTime: '2026-12-11T11:00:00+03:00' } }, mine), 'timed: an event');
 
-// first sync: today's and yesterday's become tasks, and those events are left out of the calendar
-const base = { lists: [{ id: 'inbox' }], tasks: [], events: [], pages: [], notebooks: [] };
-let mac = clone(base);
-let p = plan({ items, known: knownTaskIds(mac), today, now: 1 });
-assert.deepStrictEqual(p.tasks.map(t => t.id).sort(), ['gt_a', 'gt_b']);
-assert.deepStrictEqual([...p.hide].sort(), ['a', 'b']);
-assert.strictEqual(p.tasks.find(t => t.id === 'gt_a').due, '2026-12-11');
-mac.tasks.push(...p.tasks);
-
-// the next sync makes nothing new, and still hides those events
-p = plan({ items, known: knownTaskIds(mac), today, now: 2 });
-assert.strictEqual(p.tasks.length, 0, 'no duplicates on the next sync');
-assert.deepStrictEqual([...p.hide].sort(), ['a', 'b']);
-
-// the user finishes one, moves the other: neither is touched or made again
-mac.tasks.find(t => t.id === 'gt_a').done = true;
-mac.tasks.find(t => t.id === 'gt_b').due = today;
-p = plan({ items, known: knownTaskIds(mac), today, now: 3 });
-assert.strictEqual(p.tasks.length, 0);
-assert.ok(mac.tasks.find(t => t.id === 'gt_a').done && mac.tasks.find(t => t.id === 'gt_b').due === today);
-
-// sync through the cloud, then delete one on the iPad: it never comes back, on either device
-let cloud = null;
-function sync(dev, now) {
-  stamp(dev, now);
-  const merged = cloud ? merge(dev, cloud) : dev;
-  cloud = clone(forCloud(merged));
-  remember(merged);
-  return merged;
+// one device applying a refresh, the way cloud.js does
+function refresh(st, events, now, oldWay = false) {
+  const p = plan({ items: ev(events), today, tasks: st.tasks, window: win, now });
+  for (const u of p.update) Object.assign(st.tasks.find(t => t.id === u.id), u);
+  st.sync ||= { prints: {}, deleted: {} };
+  if (!oldWay) for (const id of p.remove) { st.sync.deleted[`tasks:${id}`] = now; delete st.sync.prints[`tasks:${id}`]; }
+  st.tasks = st.tasks.filter(t => !p.remove.has(t.id));
+  for (const t of p.tasks) delete st.sync.deleted[`tasks:${t.id}`];
+  st.tasks.push(...p.tasks);
+  return p;
 }
-mac = sync(mac, 10);
-let ipad = sync(clone(base), 11);
-assert.ok(ipad.tasks.some(t => t.id === 'gt_b'), 'the iPad gets the tasks from the Mac');
-ipad.tasks = ipad.tasks.filter(t => t.id !== 'gt_b');                     // deleted on the iPad
-p = plan({ items, known: knownTaskIds(ipad), today, now: 12 });            // before the iPad syncs again
-assert.ok(!p.tasks.some(t => t.id === 'gt_b'), 'a deleted task is not made again before the next sync');
-ipad = sync(ipad, 13);
-mac = sync(mac, 14);
-assert.ok(!mac.tasks.some(t => t.id === 'gt_b'), 'the delete reaches the Mac');
-p = plan({ items, known: knownTaskIds(mac), today, now: 15 });
-assert.ok(!p.tasks.some(t => t.id === 'gt_b'), 'a deleted task is not made again on the Mac');
-assert.ok(p.hide.has('b'), 'and its event stays hidden');
+const titles = st => st.tasks.filter(t => t.from === 'gcal').map(t => t.title).sort();
+const base = () => ({ lists: [{ id: 'inbox' }], tasks: [{ id: 'hand', title: 'made by hand', due: today, done: false }], events: [], pages: [], notebooks: [], sync: { prints: {}, deleted: {} } });
 
-// two devices importing the same event at the same time keep one task after merging
-cloud = null;
-let one = clone(base), two = clone(base);
-one.tasks.push(...plan({ items, known: knownTaskIds(one), today, now: 20 }).tasks);
-two.tasks.push(...plan({ items, known: knownTaskIds(two), today, now: 21 }).tasks);
-one = sync(one, 22); two = sync(two, 23); one = sync(one, 24);
-assert.strictEqual(one.tasks.filter(t => t.id === 'gt_a').length, 1);
-assert.strictEqual(two.tasks.filter(t => t.id === 'gt_a').length, 1);
+// ---- every one-day all-day event in range becomes one task; nothing else does ----
+let st = base();
+const old4 = ['old1', 'old2', 'old3', 'old4'].map(id => allDay(id, today));
+let p = refresh(st, [...old4, allDay('far', '2027-03-01'), allDay('ro', today, { cal: holidays })], 1);
+assert.deepStrictEqual(titles(st), ['task old1', 'task old2', 'task old3', 'task old4'], 'more than 60 days ahead and read-only calendars stay events');
+refresh(st, old4, 2);
+assert.strictEqual(titles(st).length, 4, 'no duplicates on the next refresh');
 
-// ---- deletions and renames: the calendar stays the source for what it imported ----
-const win = { from: '2026-11-27', to: '2027-04-10' };
-const apply = (st, pl) => {
-  for (const u of pl.update) Object.assign(st.tasks.find(t => t.id === u.id), u);
-  st.tasks = st.tasks.filter(t => !pl.remove.has(t.id)); st.tasks.push(...pl.tasks);
-};
-let st = clone(base);
-st.tasks.push({ id: 'mine1', title: 'by hand', due: today, done: false });             // made in Madar
-st.tasks.push({ id: 'gt_old', title: 'old import', due: today, done: false, from: 'gcal' }); // imported before eventId was kept
-apply(st, plan({ items, known: knownTaskIds(st), today, tasks: st.tasks, window: win }));
-assert.strictEqual(st.tasks.find(t => t.id === 'gt_a').eventId, 'a', 'new imports keep their event id');
-assert.ok(!st.tasks.some(t => t.id === 'gt_old'), 'an imported task whose event is gone is removed');
-assert.ok(st.tasks.some(t => t.id === 'mine1'), 'a task made by hand is never removed');
+// ---- the reported case: 4 events deleted, 6 new ones added on the same day ----
+const new6 = ['n1', 'n2', 'n3', 'n4', 'n5', 'n6'].map(id => allDay(id, today));
+p = refresh(st, new6, 3);
+assert.strictEqual(p.remove.size, 4);
+assert.deepStrictEqual(titles(st), new6.map(e => e.summary).sort(), 'exactly the six new ones');
+assert.ok(st.tasks.some(t => t.id === 'hand'), 'a task made by hand is never touched');
+p = refresh(st, new6, 4);
+assert.strictEqual(p.remove.size + p.tasks.length + p.update.length, 0, 'a second refresh changes nothing');
 
-// event a deleted from the calendar, event b renamed: a goes, b is renamed in place
-const later = items.filter(x => x.event.id !== 'a').map(x => x.event.id === 'b' ? { ...x, event: { ...x.event, summary: 'new name' } } : x);
-let pl = plan({ items: later, known: knownTaskIds(st), today, tasks: st.tasks, window: win });
-assert.deepStrictEqual([...pl.remove], ['gt_a']);
-apply(st, pl);
-assert.ok(!st.tasks.some(t => t.id === 'gt_a'));
-assert.strictEqual(st.tasks.filter(t => t.id === 'gt_b').length, 1, 'a rename is not a new task');
-assert.strictEqual(st.tasks.find(t => t.id === 'gt_b').title, 'new name');
+// ---- renamed and moved in the calendar: the same task follows ----
+p = refresh(st, new6.map(e => e.id === 'n1' ? { ...e, summary: 'renamed' } : e.id === 'n2' ? allDay('n2', '2026-12-15') : e), 5);
+assert.strictEqual(st.tasks.filter(t => t.from === 'gcal').length, 6, 'a rename or move is not a new task');
+assert.strictEqual(st.tasks.find(t => t.eventId === 'n1').title, 'renamed');
+assert.strictEqual(st.tasks.find(t => t.eventId === 'n2').due, '2026-12-15');
+// a title changed only in Madar is kept
+st.tasks.find(t => t.eventId === 'n1').title = 'my wording';
+p = refresh(st, new6.map(e => e.id === 'n1' ? { ...e, summary: 'renamed' } : e.id === 'n2' ? allDay('n2', '2026-12-15') : e), 6);
+assert.strictEqual(st.tasks.find(t => t.eventId === 'n1').title, 'my wording');
 
-// a cancelled event counts as deleted
-pl = plan({ items: later.map(x => x.event.id === 'b' ? { ...x, event: { ...x.event, status: 'cancelled' } } : x), known: knownTaskIds(st), today, tasks: st.tasks, window: win });
-assert.ok(pl.remove.has('gt_b'));
+// ---- cancelled counts as deleted; an event that gets a time leaves the task list too ----
+p = refresh(st, new6.map(e => e.id === 'n3' ? { ...e, status: 'cancelled' } : e.id === 'n4' ? { id: 'n4', summary: 'x', start: { dateTime: '2026-12-11T10:00:00Z' }, end: { dateTime: '2026-12-11T11:00:00Z' } } : e), 7);
+assert.ok(p.remove.has('gt_n3') && p.remove.has('gt_n4'));
 
-// a title changed only in Madar is kept; a finished task stays even if its event is gone
-st.tasks.find(t => t.id === 'gt_b').title = 'my own wording';
-pl = plan({ items: later, known: knownTaskIds(st), today, tasks: st.tasks, window: win });
-assert.ok(!pl.update.some(u => u.title), 'renaming in Madar is not undone by the calendar');
-st.tasks.find(t => t.id === 'gt_b').done = true;
-pl = plan({ items: items.filter(x => x.event.id !== 'b'), known: knownTaskIds(st), today, tasks: st.tasks, window: win });
-assert.ok(!pl.remove.has('gt_b'), 'finished work is kept');
+// ---- outside the dates fetched nothing is removed; a deleted task comes back if its event does ----
+st = base(); refresh(st, [allDay('z', today)], 8);
+st.tasks.find(t => t.eventId === 'z').eventDate = '2027-09-01'; // its event is far beyond what was fetched
+assert.strictEqual(plan({ items: [], today, tasks: st.tasks, window: win }).remove.size, 0);
+assert.strictEqual(plan({ items: [], today, tasks: st.tasks }).remove.size, 0, 'no window, no removals');
+st = base(); refresh(st, [allDay('y', today)], 9); refresh(st, [], 10);
+assert.ok(st.sync.deleted['tasks:gt_y']);
+refresh(st, [allDay('y', today)], 11);
+assert.ok(st.tasks.some(t => t.id === 'gt_y') && !st.sync.deleted['tasks:gt_y'], 'restored in the calendar, back in Madar');
 
-// outside the fetched dates, or with no window, nothing is removed
-st.tasks.push({ id: 'gt_far', title: 'far', due: today, eventDate: '2027-09-01', done: false, from: 'gcal', eventId: 'far' });
-assert.ok(!plan({ items, known: knownTaskIds(st), today, tasks: st.tasks, window: win }).remove.has('gt_far'));
-assert.strictEqual(plan({ items: [], known: knownTaskIds(st), today, tasks: st.tasks }).remove.size, 0);
+// ---- older imports (no event id kept) are matched by their id, and not moved back if moved by hand ----
+st = base(); st.tasks.push({ id: 'gt_legacy', title: 'task legacy', due: '2026-12-12', from: 'gcal', done: false });
+p = refresh(st, [allDay('legacy', today)], 12);
+assert.strictEqual(p.tasks.length, 0, 'no second copy');
+const lg = st.tasks.find(t => t.id === 'gt_legacy');
+assert.ok(lg.eventId === 'legacy' && lg.due === '2026-12-12');
+
+// ---- across devices, through Drive, with a refresh landing in the middle of a sync ----
+let drive = null;
+// the steps syncNow takes; `during` runs while Drive is being read, `late` while uploading
+function sync(dev, now, { during, late, oldWay } = {}) {
+  M.stamp(dev, now);
+  const remote = drive && clone(drive);
+  during?.();
+  if (!oldWay) M.stamp(dev, now + 0.5);              // the fix: note changes made meanwhile
+  let merged = dev;
+  if (remote) { merged = M.merge(dev, remote); Object.assign(dev, merged); }
+  const seen = M.prints(dev);
+  drive = clone(M.forCloud(dev));
+  late?.();
+  if (oldWay) M.remember(dev); else dev.sync.prints = seen;
+  return dev;
+}
+for (const oldWay of [true, false]) {
+  drive = null;
+  let mac = base(), web = base();
+  refresh(mac, old4, 20); sync(mac, 21, { oldWay }); sync(web, 22, { oldWay });
+  assert.strictEqual(titles(web).length, 4, 'the website gets the Mac\'s tasks');
+  // on the website: the calendar refresh lands while a sync is reading Drive
+  sync(web, 30, { oldWay, during: () => refresh(web, new6, 31, oldWay) });
+  sync(web, 40, { oldWay });
+  const back = titles(web).filter(t => t.startsWith('task old')).length;
+  if (oldWay) { assert.strictEqual(back, 4, 'the old way: the removed tasks come back from Drive (the bug)'); continue; }
+  assert.strictEqual(back, 0, 'removed tasks stay removed');
+  assert.deepStrictEqual(titles(web), new6.map(e => e.summary).sort());
+  sync(mac, 50); refresh(mac, new6, 51); sync(mac, 52);
+  assert.deepStrictEqual(titles(mac), new6.map(e => e.summary).sort(), 'the Mac ends the same');
+  // a refresh during the upload: its removal still reaches Drive at the next sync
+  refresh(web, new6, 60);
+  sync(web, 61, { late: () => refresh(web, new6.slice(1), 62) });
+  sync(web, 70); sync(mac, 71);
+  assert.ok(!mac.tasks.some(t => t.id === 'gt_n1'), 'a removal made during an upload reaches the other device');
+  assert.ok(web.tasks.some(t => t.id === 'hand') && mac.tasks.some(t => t.id === 'hand'));
+}
 
 console.log('caltasks: all good');

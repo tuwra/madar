@@ -39,13 +39,16 @@
     return changed;
   }
   // after a merge, remember the merged versions as "seen", so they don't count as local changes
-  function remember(st) {
-    const prints = st.sync.prints = {};
+  function remember(st) { st.sync.prints = prints(st); }
+  // the fingerprint of every item right now
+  function prints(st) {
+    const prints = {};
     for (const c of COLLECTIONS) for (const it of st[c] || []) prints[`${c}:${it.id}`] = fp(it);
     for (const nb of st.notebooks || []) {
       prints[`nb:${nb.id}`] = fnv(JSON.stringify(nbMeta(nb)));
       for (const pg of nb.pages || []) prints[`pg:${nb.id}:${pg.id}`] = fp(pg);
     }
+    return prints;
   }
   function mergeDeleted(a = {}, b = {}) {
     const out = { ...a };
@@ -155,5 +158,5 @@
     for (const p of st.pages || []) if (moved.has(p.parentId)) p.parentId = moved.get(p.parentId);
     return removed;
   }
-  root.MadarMerge = { stamp, remember, merge, forCloud, mergeDeleted, fp, dropStarter, dedupeStarter };
+  root.MadarMerge = { stamp, remember, prints, merge, forCloud, mergeDeleted, fp, dropStarter, dedupeStarter };
 })(typeof window !== 'undefined' ? window : globalThis);
