@@ -81,4 +81,44 @@ one = sync(one, 22); two = sync(two, 23); one = sync(one, 24);
 assert.strictEqual(one.tasks.filter(t => t.id === 'gt_a').length, 1);
 assert.strictEqual(two.tasks.filter(t => t.id === 'gt_a').length, 1);
 
+// ---- deletions and renames: the calendar stays the source for what it imported ----
+const win = { from: '2026-11-27', to: '2027-04-10' };
+const apply = (st, pl) => {
+  for (const u of pl.update) Object.assign(st.tasks.find(t => t.id === u.id), u);
+  st.tasks = st.tasks.filter(t => !pl.remove.has(t.id)); st.tasks.push(...pl.tasks);
+};
+let st = clone(base);
+st.tasks.push({ id: 'mine1', title: 'by hand', due: today, done: false });             // made in Madar
+st.tasks.push({ id: 'gt_old', title: 'old import', due: today, done: false, from: 'gcal' }); // imported before eventId was kept
+apply(st, plan({ items, known: knownTaskIds(st), today, tasks: st.tasks, window: win }));
+assert.strictEqual(st.tasks.find(t => t.id === 'gt_a').eventId, 'a', 'new imports keep their event id');
+assert.ok(!st.tasks.some(t => t.id === 'gt_old'), 'an imported task whose event is gone is removed');
+assert.ok(st.tasks.some(t => t.id === 'mine1'), 'a task made by hand is never removed');
+
+// event a deleted from the calendar, event b renamed: a goes, b is renamed in place
+const later = items.filter(x => x.event.id !== 'a').map(x => x.event.id === 'b' ? { ...x, event: { ...x.event, summary: 'new name' } } : x);
+let pl = plan({ items: later, known: knownTaskIds(st), today, tasks: st.tasks, window: win });
+assert.deepStrictEqual([...pl.remove], ['gt_a']);
+apply(st, pl);
+assert.ok(!st.tasks.some(t => t.id === 'gt_a'));
+assert.strictEqual(st.tasks.filter(t => t.id === 'gt_b').length, 1, 'a rename is not a new task');
+assert.strictEqual(st.tasks.find(t => t.id === 'gt_b').title, 'new name');
+
+// a cancelled event counts as deleted
+pl = plan({ items: later.map(x => x.event.id === 'b' ? { ...x, event: { ...x.event, status: 'cancelled' } } : x), known: knownTaskIds(st), today, tasks: st.tasks, window: win });
+assert.ok(pl.remove.has('gt_b'));
+
+// a title changed only in Madar is kept; a finished task stays even if its event is gone
+st.tasks.find(t => t.id === 'gt_b').title = 'my own wording';
+pl = plan({ items: later, known: knownTaskIds(st), today, tasks: st.tasks, window: win });
+assert.ok(!pl.update.some(u => u.title), 'renaming in Madar is not undone by the calendar');
+st.tasks.find(t => t.id === 'gt_b').done = true;
+pl = plan({ items: items.filter(x => x.event.id !== 'b'), known: knownTaskIds(st), today, tasks: st.tasks, window: win });
+assert.ok(!pl.remove.has('gt_b'), 'finished work is kept');
+
+// outside the fetched dates, or with no window, nothing is removed
+st.tasks.push({ id: 'gt_far', title: 'far', due: today, eventDate: '2027-09-01', done: false, from: 'gcal', eventId: 'far' });
+assert.ok(!plan({ items, known: knownTaskIds(st), today, tasks: st.tasks, window: win }).remove.has('gt_far'));
+assert.strictEqual(plan({ items: [], known: knownTaskIds(st), today, tasks: st.tasks }).remove.size, 0);
+
 console.log('caltasks: all good');

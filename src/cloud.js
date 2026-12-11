@@ -344,13 +344,21 @@ async function syncCalendar(manual = false) {
     const list = await (await gfetch(`${API}/users/me/calendarList`)).json();
     const items = []; // every event, with the calendar it came from
     for (const c of (list.items || []).filter(x => x.selected !== false)) {
-      const q = new URLSearchParams({ singleEvents: 'true', orderBy: 'startTime', maxResults: '500', timeMin: from.toISOString(), timeMax: to.toISOString() });
-      const j = await (await gfetch(`${API}/calendars/${encodeURIComponent(c.id)}/events?${q}`)).json();
-      for (const e of j.items || []) items.push({ event: e, cal: c });
+      let page = ''; // every page: a missing page would look like deleted events
+      do {
+        const q = new URLSearchParams({ singleEvents: 'true', orderBy: 'startTime', maxResults: '500', timeMin: from.toISOString(), timeMax: to.toISOString(), ...(page ? { pageToken: page } : {}) });
+        const j = await (await gfetch(`${API}/calendars/${encodeURIComponent(c.id)}/events?${q}`)).json();
+        for (const e of j.items || []) items.push({ event: e, cal: c });
+        page = j.nextPageToken || '';
+      } while (page);
     }
     // one-day all-day events on your own calendars become tasks (unless turned off in the sync window)
     const CT = window.MadarCalTasks; // the pure logic in caltasks.js
-    const plan = calTasksOn() ? CT.plan({ items, known: CT.knownTaskIds(state), today: todayStr() }) : { tasks: [], hide: new Set() };
+    const win = { from: ymd(from), to: ymd(to) }; // the dates just fetched: deletions count only inside them
+    const plan = calTasksOn() ? CT.plan({ items, known: CT.knownTaskIds(state), today: todayStr(), tasks: state.tasks, window: win }) : { tasks: [], hide: new Set(), remove: new Set(), update: [] };
+    for (const u of plan.update) Object.assign(state.tasks.find(t => t.id === u.id) || {}, u); // renamed in the calendar
+    const gone = state.tasks.filter(t => plan.remove.has(t.id)).length;
+    if (gone) state.tasks = state.tasks.filter(t => !plan.remove.has(t.id)); // its event was deleted or cancelled
     state.tasks.push(...plan.tasks); // new tasks only: one you finished, moved or deleted never comes back
     const out = []; // the rest stay events, read only
     for (const { event: e, cal: c } of items) if (!plan.hide.has(e.id)) out.push(...calEvents(e, c.backgroundColor));
@@ -358,8 +366,9 @@ async function syncCalendar(manual = false) {
     calLast = Date.now(); save();
     if (['today', 'tasks', 'calendar'].includes(ui.view)) render();
     const n = plan.tasks.length, newTasks = n === 1 ? 'مهمة جديدة' : `${n} مهام جديدة`; // how many tasks came in, in words
-    if (manual) toast(`تحدّثت مواعيد تقويم قوقل (${out.length})${n ? '، ونزلت ' + newTasks : ''}`);
-    else if (n) toast(`نزلت ${newTasks} من تقويم قوقل`);
+    const removed = gone ? (gone === 1 ? 'وانشالت مهمة انحذف موعدها' : `وانشالت ${gone} مهام انحذفت مواعيدها`) : '';
+    if (manual) toast([`تحدّثت مواعيد تقويم قوقل (${out.length})`, n && 'نزلت ' + newTasks, removed].filter(Boolean).join('، '));
+    else if (n || gone) toast([n && `نزلت ${newTasks} من تقويم قوقل`, removed].filter(Boolean).join('، '));
   } catch (e) {
     if (manual) ask(/40[13]/.test(e.message) ? 'قوقل رفض طلب التقويم. تأكد إن «Google Calendar API» مفعّل في مشروعك على Google Cloud، وبعدها اربط التقويم مرة ثانية.' : 'ما قدرت أجيب المواعيد: ' + esc(e.message), null);
   } finally { calBusy = false; }
