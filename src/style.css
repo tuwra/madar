@@ -630,6 +630,11 @@ dialog { width: min(520px, calc(100vw - 32px)); max-height: calc(100vh - 40px); 
 .task-more { border: 0; background: none; color: var(--muted); width: 28px; height: 28px; border-radius: 8px; opacity: 0; transition: opacity .15s; flex: none; }
 .task:hover .task-more { opacity: 1; }
 .task-more:hover { background: var(--panel2); }
+/* phones and tablets have no hover, so the ⋯ button stays visible there */
+@media (hover: none) { .task-more { opacity: 1; } }
+/* "لليوم" on a task that's late or on another day */
+.task-today { border: 0; background: var(--accent-soft); color: var(--accent); font-size: 12px; padding: 3px 8px; border-radius: 8px; flex: none; white-space: nowrap; }
+.task-today:hover { filter: brightness(1.1); }
 .task.dragging { opacity: .35; }
 .task.open { background: var(--panel); box-shadow: var(--shadow); }
 .subs { margin-top: 8px; display: flex; flex-direction: column; gap: 2px; cursor: default; }
