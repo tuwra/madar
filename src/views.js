@@ -21,6 +21,7 @@ function taskRow(t, { showList = true } = {}) {
         <div class="sub-tools"><button class="btn small ghost" data-act="edit">تفاصيل المهمة</button></div>
       </div>` : ''}
     </div>
+    ${!t.done && t.due && t.due !== todayStr() ? '<button class="task-today" data-act="task-today" title="انقلها لليوم">لليوم</button>' : ''}
     ${t.done ? '' : '<button class="task-focus" data-act="focus-task" aria-label="ابدأ تركيز" title="ابدأ تركيز">▶</button>'}
     <button class="task-more" data-act="task-menu" aria-label="خيارات">⋯</button>
   </div>`;
@@ -122,6 +123,11 @@ document.addEventListener('submit', e => {
   state.tasks.push({ ...newTask(p.title, 'inbox', null, p.priority), week: curWeek() });
   save(); render(); $('form[data-week] input')?.focus();
 });
+// move any open task (late, another day, from the calendar or the week list) to today, keeping its time
+function moveToToday(t) {
+  t.due = todayStr(); delete t.week; save(); render(); toast('انتقلت لليوم');
+}
+A['task-today'] = a => { const t = state.tasks.find(x => x.id === a.closest('[data-task]').dataset.task); if (t) moveToToday(t); };
 A['week-today'] = a => {
   const t = state.tasks.find(x => x.id === a.closest('[data-task]').dataset.task);
   if (t) { t.due = todayStr(); delete t.week; save(); render(); }
@@ -272,6 +278,7 @@ function taskMenu(t, x, y) {
   const td = todayStr(), set = patch => { Object.assign(t, patch); save(); render(); };
   const nextWeek = addDays(td, ((7 - new Date().getDay()) % 7) || 7);
   showMenu(x, y, [
+    ...(t.done || t.due === td ? [] : [{ label: '☀️ نقل لليوم', run: () => moveToToday(t) }, '-']), // the plain-words way to move it, first in the menu
     { row: [
       { title: 'اليوم', html: '☀️', run: () => set({ due: td }) },
       { title: 'غداً', html: '🌅', run: () => set({ due: addDays(td, 1) }) },
