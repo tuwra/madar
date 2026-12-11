@@ -50,8 +50,10 @@ function webAuthUrl(withCal, silent) {
   const st = rand(16);
   try { sessionStorage.setItem('madar-oauth', JSON.stringify({ st, withCal })); } catch { /* private mode */ }
   return 'https://accounts.google.com/o/oauth2/v2/auth?' + new URLSearchParams({
-    // redirect_uri is the site's front page, registered with Google; it hands the answer on to app/
-    client_id: GCFG.webId, redirect_uri: location.origin + location.pathname.replace(/index\.html$/, '').replace(/app\/$/, ''), response_type: 'token',
+    // Google comes straight back to the app page (https://tuwra.github.io/madar/app/), which must be
+    // listed under "Authorized redirect URIs" for the web client. Sending the sign-in answer to the
+    // download page first and bouncing it on looked like phishing to Chrome's safety check.
+    client_id: GCFG.webId, redirect_uri: location.origin + location.pathname.replace(/index\.html$/, ''), response_type: 'token',
     scope: withCal ? `${SCOPE} ${CAL_SCOPE}` : SCOPE, state: st, include_granted_scopes: 'true',
     ...(silent ? { prompt: 'none', login_hint: tok?.email || '' } : { prompt: 'select_account' }),
   });
