@@ -517,22 +517,26 @@ function reviewLateTasks() {
   if (recent.length) lateDialog(recent);
 }
 function lateDialog(tasks) {
+  // each late task now has three answers: done (إيه), move it to today (لليوم), or not done (لا)
   openDialog(`<h3>مهام فاتت وما شيّكت عليها</h3>
-    <p class="note">خلّصتها؟ اللي تقول «لا» تنحذف وتنحسب في الإحصائية مع السبب، واللي تتركها تبقى لين بكرة.</p>
+    <p class="note">خلّصتها؟ اللي تقول «لا» تنحذف وتنحسب في الإحصائية مع السبب، واللي تختار «لليوم» تنتقل لقائمة اليوم، واللي تتركها تبقى لين بكرة.</p>
     <div class="late-list">${tasks.map(t => `<div class="late-row"><div class="grow"><b>${esc(t.title)}</b><small>${dueLabel(t)}</small></div>
       <label class="late-opt yes"><input type="radio" name="l_${t.id}" value="done"><span>إيه ✓</span></label>
+      <label class="late-opt today"><input type="radio" name="l_${t.id}" value="today"><span>لليوم ↩</span></label>
       <label class="late-opt no"><input type="radio" name="l_${t.id}" value="del"><span>لا</span></label>
       <div class="late-why"><select name="r_${t.id}"><option value="">ليش ما سويتها؟</option>${Object.entries(REASONS).filter(([k]) => !['unsaid', 'noreply'].includes(k)).map(([k, r]) => `<option value="${k}">${r.label}</option>`).join('')}</select>
         <input name="n_${t.id}" class="late-note" placeholder="اكتب السبب…" maxlength="200" autocomplete="off"></div></div>`).join('')}</div>
     <div class="dlg-actions"><button class="btn primary" value="save">تم</button><button class="btn" value="cancel">بعدين</button></div>`, fd => {
-    let done = 0, del = 0;
+    let done = 0, del = 0, moved = 0; // count each answer so the toast can say what happened
+    const td = todayStr(); // today's date, for tasks moved to today
     for (const t of tasks) {
       const v = fd.get('l_' + t.id);
       if (v === 'done') { setTaskDone(t, true); t.doneAt = parseYmd(t.due).getTime() + 20 * 3600e3; done++; }
+      if (v === 'today') { t.due = td; moved++; } // give the task today's date and count it
       if (v === 'del') { logSlip(t, fd.get('r_' + t.id) || 'unsaid', fd.get('n_' + t.id) || ''); state.tasks = state.tasks.filter(x => x.id !== t.id); del++; }
     }
     save(); render();
-    if (done || del) toast([done && `انحسبت ${done} ✓`, del && `انحذفت ${del}`].filter(Boolean).join(' · '));
+    if (done || del || moved) toast([done && `انحسبت ${done} ✓`, moved && `انتقلت ${moved} لليوم`, del && `انحذفت ${del}`].filter(Boolean).join(' · ')); // short summary of all answers
   });
 }
 document.addEventListener('visibilitychange', () => setTimeout(reviewLateTasks, 600));

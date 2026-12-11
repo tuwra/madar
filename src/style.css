@@ -1439,6 +1439,7 @@ dialog::backdrop { background: rgba(20,19,15,.38); backdrop-filter: blur(2px); }
 .late-opt span { display: inline-block; padding: 5px 12px; border-radius: 8px; border: 1px solid var(--line); cursor: pointer; font-size: 13px; }
 .late-opt.yes input:checked + span { background: #10b981; border-color: #10b981; color: #fff; }
 .late-opt.no input:checked + span { background: #ef4444; border-color: #ef4444; color: #fff; }
+.late-opt.today input:checked + span { background: #f59e0b; border-color: #f59e0b; color: #fff; } /* "move to today" turns orange when picked */
 
 .late-why { display: none; width: 100%; gap: 6px; }
 .late-row:has(.late-opt.no input:checked) .late-why { display: flex; flex-wrap: wrap; }
