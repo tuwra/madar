@@ -315,7 +315,8 @@ function cloudSection() {
   return `<div id="cloud-box" class="store-now ${cloud.status === 'error' ? '' : 'ok'}"><b>${cloud.status === 'syncing' ? 'يزامن…' : cloud.status === 'error' ? 'المزامنة متوقفة' : '✓ متزامن عن طريق قوقل'}</b>
     <div class="hint">${esc(cloud.email)}${when ? ' · آخر مزامنة ' + when : ''}${cloud.error ? ' · ' + esc(cloud.error) : ''}</div>
     <div class="row wrap"><button class="btn small" data-act="cloud-sync" type="button">زامن الحين</button><button class="btn small ghost danger" data-act="cloud-signout" type="button">تسجيل الخروج</button></div>
-    <div class="row wrap" style="margin-top:8px">${tok.cal ? '<span class="hint grow">✓ تقويم قوقل مربوط</span><button class="btn small" data-act="gcal-refresh" type="button">حدّث المواعيد</button><button class="btn small ghost" data-act="gcal-off" type="button">فصل</button>' : '<button class="btn small" data-act="gcal-on" type="button">ربط تقويم قوقل</button><span class="hint grow">مواعيدك تظهر في مدار، للقراءة فقط</span>'}</div></div>`;
+    <div class="row wrap" style="margin-top:8px">${tok.cal ? '<span class="hint grow">✓ تقويم قوقل مربوط</span><button class="btn small" data-act="gcal-refresh" type="button">حدّث المواعيد</button><button class="btn small ghost" data-act="gcal-off" type="button">فصل</button>' : '<button class="btn small" data-act="gcal-on" type="button">ربط تقويم قوقل</button><span class="hint grow">مواعيدك تظهر في مدار، للقراءة فقط</span>'}</div>
+    ${tok.cal ? `<div class="row wrap" style="margin-top:8px"><span class="hint grow">${calTasksOn() ? '✓ المواعيد اللي على يوم كامل في تقويمك تنزل مهام في يومها' : 'المواعيد اللي على يوم كامل تظهر مواعيد بس'}</span><button class="btn small ghost" data-act="gcal-tasks" type="button">${calTasksOn() ? 'خلّها مواعيد' : 'خلّها مهام'}</button></div>` : ''}</div>`;
 }
 /* ---------- Google Calendar: read only, kept as events marked `gcal` ---------- */
 let calBusy = false, calLast = 0;
@@ -327,20 +328,30 @@ async function syncCalendar(manual = false) {
     const to = new Date(td); to.setDate(to.getDate() + 120);
     const API = 'https://www.googleapis.com/calendar/v3';
     const list = await (await gfetch(`${API}/users/me/calendarList`)).json();
-    const out = [];
+    const items = []; // every event, with the calendar it came from
     for (const c of (list.items || []).filter(x => x.selected !== false)) {
       const q = new URLSearchParams({ singleEvents: 'true', orderBy: 'startTime', maxResults: '500', timeMin: from.toISOString(), timeMax: to.toISOString() });
       const j = await (await gfetch(`${API}/calendars/${encodeURIComponent(c.id)}/events?${q}`)).json();
-      for (const e of j.items || []) out.push(...calEvents(e, c.backgroundColor));
+      for (const e of j.items || []) items.push({ event: e, cal: c });
     }
+    // one-day all-day events on your own calendars become tasks (unless turned off in the sync window)
+    const CT = window.MadarCalTasks; // the pure logic in caltasks.js
+    const plan = calTasksOn() ? CT.plan({ items, known: CT.knownTaskIds(state), today: todayStr() }) : { tasks: [], hide: new Set() };
+    state.tasks.push(...plan.tasks); // new tasks only: one you finished, moved or deleted never comes back
+    const out = []; // the rest stay events, read only
+    for (const { event: e, cal: c } of items) if (!plan.hide.has(e.id)) out.push(...calEvents(e, c.backgroundColor));
     state.events = [...state.events.filter(e => !e.gcal), ...out];
     calLast = Date.now(); save();
-    if (['today', 'calendar'].includes(ui.view)) render();
-    if (manual) toast(`تحدّثت مواعيد تقويم قوقل (${out.length})`);
+    if (['today', 'tasks', 'calendar'].includes(ui.view)) render();
+    const n = plan.tasks.length, newTasks = n === 1 ? 'مهمة جديدة' : `${n} مهام جديدة`; // how many tasks came in, in words
+    if (manual) toast(`تحدّثت مواعيد تقويم قوقل (${out.length})${n ? '، ونزلت ' + newTasks : ''}`);
+    else if (n) toast(`نزلت ${newTasks} من تقويم قوقل`);
   } catch (e) {
     if (manual) ask(/40[13]/.test(e.message) ? 'قوقل رفض طلب التقويم. تأكد إن «Google Calendar API» مفعّل في مشروعك على Google Cloud، وبعدها اربط التقويم مرة ثانية.' : 'ما قدرت أجيب المواعيد: ' + esc(e.message), null);
   } finally { calBusy = false; }
 }
+// on unless turned off on this device; kept in prefs like the other per-device choices
+const calTasksOn = () => state.prefs?.calTasks !== false;
 // an all-day event of several days becomes one entry per day
 function calEvents(e, color) {
   if (e.status === 'cancelled') return [];
@@ -355,6 +366,11 @@ function calEvents(e, color) {
 }
 A['gcal-on'] = () => { dlg.close(); signIn(true); };
 A['gcal-refresh'] = () => syncCalendar(true);
+A['gcal-tasks'] = () => { // turn "all-day events become tasks" on or off, then fetch again
+  state.prefs = { ...(state.prefs || {}), calTasks: !calTasksOn() }; save();
+  const box = $('#cloud-box'); if (box) box.outerHTML = cloudSection(); // redraw the switch
+  syncCalendar(true);
+};
 A['gcal-off'] = async () => { tok.cal = false; await tokens.save(tok); state.events = state.events.filter(e => !e.gcal); save(); dlg.close(); render(); toast('فصلت تقويم قوقل'); };
 setInterval(() => syncCalendar(), 5 * 60000);
 
