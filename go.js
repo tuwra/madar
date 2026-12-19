@@ -1,0 +1,1 @@
+"use strict";(function(){const a=location.hash;if(/(^|[#&])(state|access_token|error)=/.test(a))return location.replace("app/"+a);(navigator.standalone||matchMedia("(display-mode: standalone)").matches)&&location.replace("app/")})();
