@@ -1,0 +1,1 @@
+window.MADAR_GOOGLE_LOCAL={webId:"701031680145-l2mjui42ckl9fq9o44u2n64rdvjir9ge.apps.googleusercontent.com",rooms:{apiKey:"AIzaSyChcwg6vX8bu0C7eHsCM9IfczQLiHeyKGM",db:"https://madar-rooms-default-rtdb.europe-west1.firebasedatabase.app"}};
